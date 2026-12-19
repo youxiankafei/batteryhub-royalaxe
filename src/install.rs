@@ -541,6 +541,17 @@ pub fn stop_running(ed: &Edition, exe: &std::path::Path, log: &Log) -> bool {
     was_running
 }
 
+/// SHA-256 of `data` as lowercase hex, for the write-and-verify check above.
+fn sha256_hex(data: &[u8]) -> Result<String, String> {
+    use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
+    let mut hash = [0u8; 32];
+    let st = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut hash) };
+    if st.is_err() {
+        return Err("SHA-256 failed".into());
+    }
+    Ok(hash.iter().map(|b| format!("{b:02x}")).collect())
+}
+
 /// Writes `data` to `path` without ever leaving a broken file there: it goes to a temporary file
 /// in the same folder first, is flushed to disk, read back and compared (size and SHA-256), and
 /// only then moved over `path` in one step (retried for a few seconds while the old file is still
@@ -550,7 +561,7 @@ pub fn install_file(path: &std::path::Path, data: &[u8], log: &Log, progress: &d
     let dir = path.parent().ok_or("no folder")?;
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     let tmp = dir.join(format!(".{name}.{}.new", std::process::id()));
-    let expected = crate::update::sha256_hex(data)?;
+    let expected = sha256_hex(data)?;
     log.info(format!("Writing {} ({}) via {}", path.display(), fmt_bytes(data.len() as u64), tmp.display()));
     log.detail(format!("SHA-256 {expected}"));
     let result = (|| -> Result<(), String> {
@@ -563,7 +574,7 @@ pub fn install_file(path: &std::path::Path, data: &[u8], log: &Log, progress: &d
         f.sync_all().map_err(|e| format!("cannot flush to disk: {e}"))?;
         drop(f);
         let back = std::fs::read(&tmp).map_err(|e| format!("cannot read back: {e}"))?;
-        let got = crate::update::sha256_hex(&back)?;
+        let got = sha256_hex(&back)?;
         if back.len() != data.len() || got != expected {
             return Err(format!("the written file is not complete or not correct (SHA-256 {got})"));
         }

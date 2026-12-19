@@ -30,7 +30,6 @@ pub mod legacy_cleanup;
 pub mod tray_probe;
 pub mod ui;
 pub mod window_results;
-pub mod update;
 pub mod util;
 
 pub use device::{DeviceKind, DeviceStatus, poll_all_devices};

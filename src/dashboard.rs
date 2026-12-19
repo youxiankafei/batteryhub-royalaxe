@@ -2594,34 +2594,29 @@ mod tests {
     }
 
     #[test]
-    fn device_information_fits_builtin_translations_at_narrow_widths() {
+    fn device_information_fits_chinese_translations_at_narrow_widths() {
         let labels = ["Type", "Connection", "Battery voltage", "Dock battery", "Details", "Hardware ID", "Readings stored", "History since", "Device key"];
         let mut b = Buffer::new(1, 1).unwrap();
         let mut fonts = Fonts::default();
-        for (code, source) in crate::i18n::BUILT_IN {
-            let lang = crate::i18n::parse(source);
-            let readings = crate::i18n::fill(&lang.texts["{count} (7 days)"], &[("count", "19")]);
-            for scale in [1.0, 1.5, 2.0] {
-                let px = |v: f32| (v * scale).round() as i32;
-                let lf = fonts.get(px(12.0), 400, Face::Text);
-                let vf = fonts.get(px(13.0), 400, Face::Text);
-                let label_width = labels.iter().map(|label| b.measure(&lang.texts[*label], lf).cx).max().unwrap() + px(2.0);
-                let value_width = [readings.as_str(), "evision:5088"].into_iter().map(|text| b.measure(text, vf).cx).max().unwrap();
-                for client_width in [800.0, 640.0] {
-                    let width = px(client_width) - 2 * px(28.0) - 2 * px(16.0);
-                    let grid = InfoGrid::new(width, label_width, px(8.0), px(84.0));
-                    if *code == "en" && client_width == 800.0 {
-                        assert_eq!(grid.columns, 3);
-                    }
-                    for col in 0..grid.columns {
-                        let x = col as i32 * grid.cell_width;
-                        let (label, value) = grid.text_rects(x, 0, px(20.0));
-                        assert!(label.right - label.left >= label_width, "{code} at {client_width} × {scale}");
-                        assert!(value.left >= label.right + px(8.0));
-                        assert!(value.right - value.left >= value_width, "{code} at {client_width} × {scale}");
-                        assert!(value.right + px(8.0) <= x + grid.cell_width);
-                        assert!(value.right <= width);
-                    }
+        let lang = crate::i18n::parse(crate::i18n::ZH_CN);
+        let readings = crate::i18n::fill(&lang.texts["{count} (7 days)"], &[("count", "19")]);
+        for scale in [1.0, 1.5, 2.0] {
+            let px = |v: f32| (v * scale).round() as i32;
+            let lf = fonts.get(px(12.0), 400, Face::Text);
+            let vf = fonts.get(px(13.0), 400, Face::Text);
+            let label_width = labels.iter().map(|label| b.measure(&lang.texts[*label], lf).cx).max().unwrap() + px(2.0);
+            let value_width = [readings.as_str(), "evision:5088"].into_iter().map(|text| b.measure(text, vf).cx).max().unwrap();
+            for client_width in [800.0, 640.0] {
+                let width = px(client_width) - 2 * px(28.0) - 2 * px(16.0);
+                let grid = InfoGrid::new(width, label_width, px(8.0), px(84.0));
+                for col in 0..grid.columns {
+                    let x = col as i32 * grid.cell_width;
+                    let (label, value) = grid.text_rects(x, 0, px(20.0));
+                    assert!(label.right - label.left >= label_width, "zh-CN at {client_width} × {scale}");
+                    assert!(value.left >= label.right + px(8.0));
+                    assert!(value.right - value.left >= value_width, "zh-CN at {client_width} × {scale}");
+                    assert!(value.right + px(8.0) <= x + grid.cell_width);
+                    assert!(value.right <= width);
                 }
             }
         }

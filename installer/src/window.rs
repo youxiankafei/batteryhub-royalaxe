@@ -1,6 +1,6 @@
 //! The setup window: a Windows 11 style dialog drawn with BatteryHub's own toolkit
-//! (batteryhub::gui). Pages: home (what is installed, options, install / update / reinstall /
-//! downgrade, uninstall, other versions), versions (every release on GitHub), uninstall (with the
+//! (batteryhub::gui). Pages: home (what is installed, options, install / reinstall /
+//! downgrade, uninstall), uninstall (with the
 //! choice to keep settings and history), progress (animated bar, current step, details) and the
 //! result. The work runs on a worker thread and reports back with window messages; the window
 //! repaints only when something changed and animates with a timer only while something moves.
@@ -10,7 +10,6 @@ use batteryhub::gui::{self, Buffer, Face, Fonts, Hits, Theme, Tween, rect};
 use batteryhub::i18n::{tr, trf};
 use batteryhub::install::{self as inst, Edition, Level, Log};
 use batteryhub::ui::rgb;
-use batteryhub::update::Release;
 use batteryhub::window_results::{self, WindowTarget};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::*;
@@ -32,7 +31,6 @@ const H: f32 = 480.0;
 // Hit ids.
 const ID_PRIMARY: u32 = 1;
 const ID_UNINSTALL: u32 = 2;
-const ID_VERSIONS: u32 = 3;
 const ID_CLOSE: u32 = 4;
 const ID_BACK: u32 = 5;
 const ID_DETAILS: u32 = 6;
@@ -43,12 +41,10 @@ const ID_AUTOSTART: u32 = 11;
 const ID_LAUNCH: u32 = 12;
 const ID_PURGE: u32 = 13;
 const ID_CONFIRM_UNINSTALL: u32 = 14;
-const ID_RELEASE: u32 = 100; // + index
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Page {
     Home,
-    Versions,
     Uninstall,
     Progress,
     Done,
@@ -58,8 +54,6 @@ enum Page {
 enum Work {
     Progress(f32, String),
     Log(Level, String),
-    Releases(Result<Vec<Release>, String>),
-    HandedOff,
     Finished(Result<String, String>),
 }
 
@@ -94,9 +88,6 @@ struct Ui {
     check: Tween,
     /// What the finished operation was (an uninstall shows no "Open" button).
     uninstalled: bool,
-    releases: Option<Result<Vec<Release>, String>>,
-    /// First release row shown (the list scrolls with the mouse wheel).
-    scroll: usize,
     started: std::time::Instant,
 }
 
@@ -153,34 +144,24 @@ impl Ui {
         Box::new(move |level, msg| target.post(WM_WORK, Work::Log(level, msg.to_string())))
     }
 
-    fn start_install(&mut self, release: Option<Release>) {
+    fn start_install(&mut self) {
         let Some(target) = window_results::target(self.hwnd) else { return };
         let (ed, payload, st, c) = (self.ed, self.payload, self.st.clone(), self.choices);
-        self.title = match (&release, setup::plan(&st)) {
-            (Some(r), _) => trf("Installing BatteryHub {version}", &[("version", &format!("v{}", inst::label_of(&r.version).trim_start_matches('v')))]),
-            (None, Plan::Install) => trf("Installing BatteryHub {version}", &[("version", &self.version_label())]),
-            (None, Plan::Update(_)) => trf("Updating to {version}", &[("version", &self.version_label())]),
-            (None, Plan::Reinstall) => trf("Reinstalling {version}", &[("version", &self.version_label())]),
-            (None, Plan::Downgrade(_)) => trf("Going back to {version}", &[("version", &self.version_label())]),
+        self.title = match setup::plan(&st) {
+            Plan::Install => trf("Installing BatteryHub {version}", &[("version", &self.version_label())]),
+            Plan::Update(_) => trf("Updating to {version}", &[("version", &self.version_label())]),
+            Plan::Reinstall => trf("Reinstalling {version}", &[("version", &self.version_label())]),
+            Plan::Downgrade(_) => trf("Going back to {version}", &[("version", &self.version_label())]),
         };
         self.begin_work();
         let sink = Self::log_sink(target);
         std::thread::spawn(move || {
             let log = Log::new(&format!("{} {} - Setup", ed.name, inst::version_label()), Some(sink));
             let progress = |f: f32, t: &str| target.post(WM_WORK, Work::Progress(f, t.to_string()));
-            let result = match &release {
-                Some(r) => match setup::install_release(&log, r, &c, &st.dir.join(setup::SETUP_COPY), &progress) {
-                    Ok(setup::ReleaseInstall::HandedOff) => Work::HandedOff,
-                    Ok(setup::ReleaseInstall::Finished) => {
-                        Work::Finished(Ok(trf("BatteryHub {version} is installed.", &[("version", &format!("v{}", r.version))])))
-                    }
-                    Err(e) => Work::Finished(Err(e)),
-                },
-                None => Work::Finished(
-                    setup::install(&ed, payload, &log, &st, &c, &progress)
-                        .map(|_| trf("BatteryHub {version} is installed.", &[("version", &inst::version_label())])),
-                ),
-            };
+            let result = Work::Finished(
+                setup::install(&ed, payload, &log, &st, &c, &progress)
+                    .map(|_| trf("BatteryHub {version} is installed.", &[("version", &inst::version_label())])),
+            );
             target.post(WM_WORK, result);
         });
     }
@@ -215,12 +196,6 @@ impl Ui {
         self.go(Page::Progress);
     }
 
-    fn load_releases(&mut self) {
-        self.releases = None;
-        window_results::spawn(self.hwnd, WM_WORK, || Work::Releases(batteryhub::update::list_releases()));
-        self.go(Page::Versions);
-    }
-
     fn on_work(&mut self, w: Work) {
         match w {
             Work::Progress(f, t) => {
@@ -235,13 +210,6 @@ impl Ui {
                         self.lines.drain(..n - 200);
                     }
                 }
-            }
-            Work::Releases(r) => self.releases = Some(r),
-            Work::HandedOff => {
-                unsafe {
-                    let _ = DestroyWindow(self.hwnd);
-                }
-                return;
             }
             Work::Finished(r) => {
                 self.busy = false;
@@ -272,23 +240,15 @@ impl Ui {
                     let _ = DestroyWindow(self.hwnd);
                 }
             },
-            (Page::Home, ID_PRIMARY) => self.start_install(None),
+            (Page::Home, ID_PRIMARY) => self.start_install(),
             (Page::Home, ID_UNINSTALL) => self.go(Page::Uninstall),
-            (Page::Home, ID_VERSIONS) => self.load_releases(),
             (Page::Home, ID_DESKTOP) => self.choices.desktop = !self.choices.desktop,
             (Page::Home, ID_AUTOSTART) => {
                 self.choices.autostart = !self.choices.autostart;
                 self.choices.keep_autostart = false;
             }
             (Page::Home, ID_LAUNCH) => self.choices.launch = !self.choices.launch,
-            (Page::Versions | Page::Uninstall, ID_BACK) => self.go(Page::Home),
-            (Page::Versions, id) if id >= ID_RELEASE => {
-                if let Some(Ok(list)) = &self.releases
-                    && let Some(r) = list.get((id - ID_RELEASE) as usize).cloned()
-                {
-                    self.start_install(Some(r));
-                }
-            }
+            (Page::Uninstall, ID_BACK) => self.go(Page::Home),
             (Page::Uninstall, ID_PURGE) => self.purge = !self.purge,
             (Page::Uninstall, ID_CONFIRM_UNINSTALL) => self.start_uninstall(),
             (Page::Progress | Page::Done, ID_DETAILS) => self.details = !self.details,
@@ -329,7 +289,6 @@ impl Ui {
         let dy = ((1.0 - e) * 12.0 * self.s) as i32;
         match self.page {
             Page::Home => self.home(&mut b, w, h, dy),
-            Page::Versions => self.versions(&mut b, w, h, dy),
             Page::Uninstall => self.uninstall_page(&mut b, w, h, dy),
             Page::Progress => self.progress(&mut b, w, h, dy),
             Page::Done => self.done(&mut b, w, h, dy),
@@ -450,10 +409,9 @@ impl Ui {
         self.checkbox(b, p + self.px(4.0), y, cw, &tr("Start BatteryHub when setup is done"), c.launch, ID_LAUNCH);
         let _ = y;
         let _ = h;
-        // Footer: other versions and uninstall on the left, the main action on the right.
+        // Footer: uninstall on the left, the main action on the right.
         let fy = self.footer_y(h) + dy;
-        let mut x = p - self.px(8.0);
-        x += self.link(b, x, fy, &tr("Other versions..."), ID_VERSIONS);
+        let x = p - self.px(8.0);
         if st.installed {
             self.link(b, x, fy, &tr("Uninstall..."), ID_UNINSTALL);
         }
@@ -467,96 +425,6 @@ impl Ui {
         let close_w = self.px(96.0);
         self.btn(b, rect(w - p - bw, fy, bw, self.px(32.0)), &label, true, ID_PRIMARY, true);
         self.btn(b, rect(w - p - bw - self.px(8.0) - close_w, fy, close_w, self.px(32.0)), &tr("Close"), false, ID_CLOSE, true);
-    }
-
-    fn versions(&mut self, b: &mut Buffer, w: i32, h: i32, dy: i32) {
-        let t = self.theme;
-        let p = self.px(32.0);
-        let installed = self.st.version.clone();
-        let y = self.header(
-            b,
-            w,
-            self.px(28.0) + dy,
-            '\u{E81C}',
-            t.accent,
-            &tr("Other versions"),
-            &tr("Install any release, also an older one. Settings and battery history are kept."),
-        );
-        let list_h = self.footer_y(h) - y - self.px(16.0);
-        b.card(p as f32, y as f32, (w - 2 * p) as f32, list_h as f32, 8.0 * self.s, t.card, t.stroke);
-        let f = self.fonts.get(self.px(14.0), 600, Face::Text);
-        let nf = self.fonts.get(self.px(13.0), 400, Face::Text);
-        match &self.releases.clone() {
-            None => {
-                // Loading: three dots pulsing.
-                let ph = self.started.elapsed().as_secs_f32();
-                for i in 0..3 {
-                    let a = 0.35 + 0.65 * (((ph * 3.0 - i as f32 * 0.6).sin() + 1.0) / 2.0);
-                    b.circle((w / 2 + (i - 1) * self.px(14.0)) as f32, (y + list_h / 2) as f32, 3.5 * self.s, t.accent, a);
-                }
-                self.started_anim();
-            }
-            Some(Err(e)) => {
-                b.text(
-                    &trf("Could not load the list from GitHub:\n{error}", &[("error", e)]),
-                    nf,
-                    t.red,
-                    rect(p + self.px(16.0), y + self.px(16.0), w - 2 * p - self.px(32.0), list_h - self.px(32.0)),
-                    DT_LEFT | DT_WORDBREAK,
-                );
-            }
-            Some(Ok(list)) => {
-                let row_h = self.px(44.0);
-                let rows = ((list_h - self.px(12.0)) / row_h).max(1) as usize;
-                self.scroll = self.scroll.min(list.len().saturating_sub(rows));
-                let mut yy = y + self.px(6.0);
-                for (i, r) in list.iter().enumerate().skip(self.scroll) {
-                    if yy + row_h > y + list_h - self.px(4.0) {
-                        break;
-                    }
-                    let id = ID_RELEASE + i as u32;
-                    let rr = rect(p + self.px(6.0), yy, w - 2 * p - self.px(12.0), row_h);
-                    if self.hover == Some(id) {
-                        b.rrect(rr.left as f32, rr.top as f32, (rr.right - rr.left) as f32, row_h as f32, 4.0 * self.s, t.card_hover, 1.0);
-                    }
-                    let label = inst::label_of(&r.version);
-                    b.text(&label, f, t.text, rect(rr.left + self.px(12.0), yy, self.px(90.0), row_h), DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-                    let cmp = installed.as_deref().map(|v| inst::version_cmp(&r.version, v));
-                    let (tag, c) = match (i, cmp) {
-                        (_, Some(std::cmp::Ordering::Equal)) => (tr("installed now"), t.green),
-                        (0, _) => (tr("latest"), t.accent),
-                        (_, Some(std::cmp::Ordering::Less)) => (tr("older - goes back to this version"), t.dim),
-                        (_, Some(std::cmp::Ordering::Greater)) => (tr("newer"), t.dim),
-                        _ => (String::new(), t.dim),
-                    };
-                    let tag = if r.prerelease { format!("{tag} ({})", tr("pre-release")) } else { tag };
-                    let install_w = self.px(96.0);
-                    let tag_w = (rr.right - rr.left - self.px(116.0) - install_w).max(self.px(120.0));
-                    b.text(&tag, nf, c, rect(rr.left + self.px(100.0), yy, tag_w, row_h), DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-                    b.text(&tr("Install"), nf, t.accent, rect(rr.right - install_w - self.px(12.0), yy, install_w, row_h), DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
-                    self.hits.add(rr, id);
-                    yy += row_h;
-                }
-                if list.len() > rows {
-                    // Scroll bar.
-                    let track_h = (list_h - self.px(16.0)) as f32;
-                    let thumb = (track_h * rows as f32 / list.len() as f32).max(self.px(24.0) as f32);
-                    let top = y as f32 + self.px(8.0) as f32 + (track_h - thumb) * self.scroll as f32 / (list.len() - rows) as f32;
-                    b.rrect((w - p - self.px(8.0)) as f32, top, 3.0 * self.s, thumb, 1.5 * self.s, t.faint, 0.8);
-                }
-                if list.is_empty() {
-                    b.text(&tr("No releases found."), nf, t.dim, rect(p + self.px(16.0), y + self.px(16.0), w, self.px(20.0)), DT_LEFT | DT_SINGLELINE);
-                }
-            }
-        }
-        let fy = self.footer_y(h) + dy;
-        self.btn(b, rect(w - p - self.px(96.0), fy, self.px(96.0), self.px(32.0)), &tr("Back"), false, ID_BACK, true);
-    }
-
-    fn started_anim(&self) {
-        unsafe {
-            SetTimer(Some(self.hwnd), TIMER_ANIM, 30, None);
-        }
     }
 
     fn uninstall_page(&mut self, b: &mut Buffer, w: i32, h: i32, dy: i32) {
@@ -703,7 +571,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             }
             WM_ERASEBKGND => LRESULT(1),
             WM_TIMER if wp.0 == TIMER_ANIM => {
-                let more = with(|u| u.animating() || (u.page == Page::Versions && u.releases.is_none())).unwrap_or(false);
+                let more = with(|u| u.animating()).unwrap_or(false);
                 let _ = InvalidateRect(Some(hwnd), None, false);
                 if !more {
                     let _ = KillTimer(Some(hwnd), TIMER_ANIM);
@@ -742,16 +610,6 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 LRESULT(0)
             }
             WM_SETCURSOR if (lp.0 & 0xFFFF) as u32 == HTCLIENT => LRESULT(1),
-            WM_MOUSEWHEEL => {
-                let delta = ((wp.0 >> 16) & 0xFFFF) as i16 as i32;
-                with(|u| {
-                    if u.page == Page::Versions {
-                        u.scroll = if delta > 0 { u.scroll.saturating_sub(1) } else { u.scroll + 1 };
-                        u.invalidate();
-                    }
-                });
-                LRESULT(0)
-            }
             WM_LBUTTONUP => {
                 let (x, y) = ((lp.0 & 0xFFFF) as i16 as i32, ((lp.0 >> 16) & 0xFFFF) as i16 as i32);
                 if let Some(id) = with(|u| u.hits.at(x, y)).flatten() {
@@ -762,7 +620,7 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             WM_KEYDOWN => {
                 if wp.0 == VK_ESCAPE.0 as usize {
                     with(|u| match u.page {
-                        Page::Versions | Page::Uninstall => u.go(Page::Home),
+                        Page::Uninstall => u.go(Page::Home),
                         _ => u.click(ID_CLOSE),
                     });
                 } else if wp.0 == VK_RETURN.0 as usize {
@@ -873,19 +731,15 @@ pub fn run(ed: Edition, payload: &'static [u8], o: &Opts) -> i32 {
             message: String::new(),
             check: Tween::new(0.0),
             uninstalled: false,
-            releases: None,
-            scroll: 0,
             started: std::time::Instant::now(),
         };
         UI.with(|c| *c.borrow_mut() = Some(ui));
-        // Started with an action (from Settings > Apps, or by the program's own updater): go
-        // straight to it.
+        // Started with an action (from Settings > Apps): go straight to it.
         with(|u| match o.action {
             Some(setup::Action::Uninstall) if u.st.installed => {
                 u.page = Page::Uninstall;
             }
-            Some(setup::Action::Install | setup::Action::Update) => u.start_install(None),
-            _ if o.versions => u.load_releases(),
+            Some(setup::Action::Install) => u.start_install(),
             _ => {}
         });
         let _ = ShowWindow(hwnd, SW_SHOW);
