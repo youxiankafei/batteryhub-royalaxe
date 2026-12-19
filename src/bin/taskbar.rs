@@ -7103,7 +7103,7 @@ impl App {
     /// receiver is remembered for quick checks.
     fn merge(&mut self, mut fresh: Vec<DeviceStatus>) {
         for s in &mut fresh {
-            if s.connected && s.percent < 0 && keeps_last_level(s) {
+            if s.connected && s.percent < 0 && Self::keeps_last_level(s) {
                 if let Some(prev) = self.devices.get(&s.key).map(|t| &t.status).filter(|prev| prev.percent >= 0) {
                     s.percent = prev.percent;
                     s.charging = prev.charging;
