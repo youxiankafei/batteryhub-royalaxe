@@ -1,5 +1,5 @@
-# Builds and tests BatteryHub on every push and pull request (Windows, MSVC toolchain).
-# The setup is built with the freshly built program embedded and uploaded as an artifact.
+# 每次 push 和 pull request 在 Windows（MSVC 工具链）上构建并测试 BatteryHub。
+# 安装器嵌入刚构建的主程序，并作为 artifact 上传。
 name: CI
 
 on:
@@ -9,9 +9,15 @@ on:
 permissions:
   contents: read
 
+# 同一分支的新推送会取消上一次运行。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -20,12 +26,24 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
+          components: rustfmt, clippy
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: |
             .
             installer
+
+      # 先跑快的门禁：格式与 lint 失败时不进入慢测试和构建。
+      - name: Formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --release --locked --lib --bins -- -D warnings
+
+      # 单测只覆盖 lib/bins，这里把所有示例和 bench 也编译检查一遍。
+      - name: Check all targets
+        run: cargo check --release --locked --all-targets
 
       - name: Unit tests (drivers, settings, removal rules)
         run: cargo test --release --locked --lib --bins
@@ -36,6 +54,7 @@ jobs:
       - name: Build the program
         run: cargo build --release --locked --bins
 
+      # 安装器会嵌入上面构建出的 target\release 主程序。
       - name: Build and test the setups
         shell: pwsh
         run: |
@@ -44,9 +63,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --release --locked --manifest-path installer/Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # 校验文件随安装器一起上传。
+          $setup = 'installer\target\release\BatteryHub-Taskbar-Setup.exe'
+          Get-FileHash $setup -Algorithm SHA256 | ForEach-Object {
+            '{0}  BatteryHub-Taskbar-Setup.exe' -f $_.Hash.ToLower()
+          } | Set-Content 'installer\target\release\SHA256SUMS.txt' -Encoding ascii
 
+      # 只有 master push 保留可下载产物，PR 不产出安装包。
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         with:
           name: BatteryHub-Taskbar-Setup
+          retention-days: 14
           path: |
             installer/target/release/BatteryHub-Taskbar-Setup.exe
+            installer/target/release/SHA256SUMS.txt
