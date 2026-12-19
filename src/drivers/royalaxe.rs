@@ -2,14 +2,14 @@
 //!
 //! Keyboard collection `0001:0006` exposes a 65-byte feature report:
 //!   SetFeature  00 FB 00...
-//!   GetFeature  00 LL PP VV 01 00 00 ...   LL = link 0/1 (0 asleep/offline), PP = level 1..100,
-//!                                          VV = volatile flag 0/1 (not charging), r[4] = 1 online
-//!                                          and on real hardware asleep too (public record 0),
-//!                                          r[5] = 0 anchor, r[6] = 0 while asleep
+//!   GetFeature  00 UU PP VV 01 00 00 ...   UU = 0/1 unconfirmed flag (0 on current hardware while
+//!                                          connected), PP = level 1..100, VV = volatile flag 0/1,
+//!                                          r[4] = 1 online / 0 asleep (public record), r[5] = 0,
+//!                                          r[6] = 0 while asleep
 //!
-//! The 0xFB reply has no charging field; r[3] flips on its own and must not drive a charging icon.
-//! Only the verified read-only `0xFB` query is sent. The reply shape guards the shared VID:PID,
-//! which Akko, FEKER, Keydous and other brands also use.
+//! The 0xFB reply has no verified charging field; r[3] flips on its own and must not drive a
+//! charging icon. Only the verified read-only `0xFB` query is sent. The reply shape guards the
+//! shared VID:PID, which Akko, FEKER, Keydous and other brands also use.
 use crate::device::{DeviceKind, DeviceStatus, PollContext};
 use crate::hid::{HidColl, HidDev};
 use crate::util::sleep_ms;
@@ -45,14 +45,14 @@ pub fn parse_reply(r: &[u8]) -> Option<Reading> {
     if !(1..=100).contains(&percent) {
         return None;
     }
-    if r[1] == 1 {
-        if r.len() < 8 || r[4] != 1 || r[5] != 0 {
+    if r[4] == 1 {
+        if r.len() < 8 || r[5] != 0 {
             return None;
         }
         return Some(Reading::Online { percent });
     }
-    // Real hardware keeps r[4]=1 while asleep; the public record has 0. Accept both.
-    if r[4] > 1 || r[5] != 0 || r[6] != 0 {
+    // r[1] is 0 while connected on real hardware, so only r[4] tells online from asleep.
+    if r[4] != 0 || r[5] != 0 || r[6] != 0 {
         return None;
     }
     Some(Reading::Asleep { percent })
@@ -131,6 +131,7 @@ mod tests {
 
     #[test]
     fn parses_online_replies_ignoring_volatile_flag() {
+        assert_eq!(parse_reply(&[0x00, 0x00, 0x55, 0x00, 0x01, 0x00, 0x00, 0x00]), Some(Reading::Online { percent: 85 }));
         assert_eq!(parse_reply(&[0x00, 0x01, 0x33, 0x00, 0x01, 0x00, 0x00, 0x00]), Some(Reading::Online { percent: 51 }));
         assert_eq!(parse_reply(&[0x00, 0x01, 0x5A, 0x01, 0x01, 0x00, 0x01, 0x00]), Some(Reading::Online { percent: 90 }));
     }
@@ -141,21 +142,20 @@ mod tests {
         r[..7].copy_from_slice(&[0x00, 0x00, 0x55, 0x00, 0x00, 0x00, 0x00]);
         assert_eq!(parse_reply(&r), Some(Reading::Asleep { percent: 85 }));
         assert_eq!(parse_reply(&[0x00, 0x00, 0x55, 0x00, 0x00, 0x00, 0x00]), Some(Reading::Asleep { percent: 85 }));
-        assert_eq!(parse_reply(&[0x00, 0x00, 0x55, 0x00, 0x01, 0x00, 0x00]), Some(Reading::Asleep { percent: 85 }));
-        assert_eq!(parse_reply(&[0x00, 0x00, 0x55, 0x01, 0x01, 0x00, 0x00]), Some(Reading::Asleep { percent: 85 }));
+        assert_eq!(parse_reply(&[0x00, 0x01, 0x55, 0x01, 0x00, 0x00, 0x00]), Some(Reading::Asleep { percent: 85 }));
     }
 
     #[test]
     fn rejects_zero_and_mismatched_replies() {
         assert_eq!(parse_reply(&[0u8; REPORT_LEN]), None);
         assert_eq!(parse_reply(&[0x00, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00]), None);
-        assert_eq!(parse_reply(&[0x00, 0x01, 0x33, 0x00, 0x00, 0x00, 0x00, 0x00]), None);
         assert_eq!(parse_reply(&[0x01, 0x01, 0x33, 0x00, 0x01, 0x00, 0x00, 0x00]), None);
         assert_eq!(parse_reply(&[0x00, 0x02, 0x33, 0x00, 0x01, 0x00, 0x00, 0x00]), None);
         assert_eq!(parse_reply(&[0x00, 0x01, 0x33, 0x02, 0x01, 0x00, 0x00, 0x00]), None);
         assert_eq!(parse_reply(&[0x00, 0x01, 0x33, 0x00, 0x01, 0x00, 0x00]), None);
         assert_eq!(parse_reply(&[0x00, 0x00, 0x55, 0x00, 0x00, 0x00, 0x01]), None);
         assert_eq!(parse_reply(&[0x00, 0x00, 0x55, 0x00, 0x02, 0x00, 0x00]), None);
+        assert_eq!(parse_reply(&[0x00, 0x00, 0x55, 0x00, 0x01, 0x01, 0x00, 0x00]), None);
     }
 
     #[test]
