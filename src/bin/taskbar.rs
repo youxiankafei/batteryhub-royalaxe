@@ -3664,17 +3664,6 @@ impl App {
         if self.own_bar(bar) { format!("{}\\Sensors", widget_key(bar)) } else { format!("{SETTINGS_KEY}\\Sensors") }
     }
 
-    /// Place and order of the sensors' widget on `bar` (next to the clock until moved).
-    fn sensor_layout(&self, bar: HWND) -> Layout {
-        let key = self.sensor_key(bar);
-        if let Some(lay) = self.sensor_lays.borrow().get(&key) {
-            return lay.clone();
-        }
-        let lay = load_layout_at(&key, &self.main_look()).unwrap_or_default();
-        self.sensor_lays.borrow_mut().insert(key, lay.clone());
-        lay
-    }
-
     /// The `free_x` of the device widget `strip` with the places of the devices that are away closed.
     fn closed_free_x_of(&self, strip: HWND, own: i32) -> i32 {
         let bar = self.bar_of(strip);
@@ -9522,7 +9511,7 @@ unsafe fn show_menu_once(
         let run_command = Rc::new(move |cmd, entries: &MenuEntries| {
             let devices = command_devices.as_slice();
             let off = command_off.as_slice();
-            let MenuEntries { target, look, mirroring, offset, offset_y, others, default_previews } = entries;
+            let MenuEntries { target, look: _, mirroring, offset, offset_y, others, default_previews } = entries;
             let (target, mirroring, offset, offset_y) = (*target, *mirroring, *offset, *offset_y);
             match cmd {
                 ID_EXIT => {

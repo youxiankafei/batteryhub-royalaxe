@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use batteryhub::i18n::{tr, trf};
+use batteryhub::i18n::tr;
 use batteryhub::install::{self as inst, Edition, HKCU, Log};
 
 // ---- options -----------------------------------------------------------------------------------
