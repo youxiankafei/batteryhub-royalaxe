@@ -7092,11 +7092,18 @@ impl App {
         self.merge(fresh);
     }
 
+    /// A device that can read no level while connected: RAPOO's live listener, and a Logitech
+    /// device on the charger before any off-charger reading (its held level lives in RAM only,
+    /// so an app restart loses it). Their shown level falls back to the last one recorded.
+    fn keeps_last_level(s: &DeviceStatus) -> bool {
+        s.key.starts_with("logi:") || s.hw.is_some_and(|(v, p)| batteryhub::drivers::rapoo::is_live_listener(v, p))
+    }
+
     /// Adds / updates the devices of a read; devices reporting "off" are removed and their
     /// receiver is remembered for quick checks.
     fn merge(&mut self, mut fresh: Vec<DeviceStatus>) {
         for s in &mut fresh {
-            if s.connected && s.percent < 0 && s.hw.is_some_and(|(v, p)| batteryhub::drivers::rapoo::is_live_listener(v, p)) {
+            if s.connected && s.percent < 0 && keeps_last_level(s) {
                 if let Some(prev) = self.devices.get(&s.key).map(|t| &t.status).filter(|prev| prev.percent >= 0) {
                     s.percent = prev.percent;
                     s.charging = prev.charging;
@@ -13479,5 +13486,16 @@ mod tests {
         // Driver default (0) and demo devices are never retained here.
         assert!(!retain_asleep_on_disconnect(None, false, 10, 0, false));
         assert!(!retain_asleep_on_disconnect(None, false, 10, 24, true));
+    }
+
+    #[test]
+    fn logitech_and_rapoo_unknown_levels_fall_back_to_the_last_one() {
+        use batteryhub::device::DeviceStatus;
+        let logi = DeviceStatus { key: "logi:unit:77E484CC".into(), hw: Some((0x046D, 0xC539)), percent: -1, charging: true, ..Default::default() };
+        assert!(App::keeps_last_level(&logi));
+        let rapoo = DeviceStatus { key: "rapoo:mt760".into(), hw: Some((0x24AE, 0x1870)), percent: -1, ..Default::default() };
+        assert!(App::keeps_last_level(&rapoo));
+        assert!(!App::keeps_last_level(&DeviceStatus { key: "demo:mouse".into(), hw: Some((0x1234, 0x5678)), ..Default::default() }));
+        assert!(!App::keeps_last_level(&DeviceStatus { key: "hid:5".into(), hw: Some((0x046D, 0xC539)), ..Default::default() }));
     }
 }
