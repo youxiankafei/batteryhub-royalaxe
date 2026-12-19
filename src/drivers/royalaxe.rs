@@ -2,9 +2,10 @@
 //!
 //! Keyboard collection `0001:0006` exposes a 65-byte feature report:
 //!   SetFeature  00 FB 00...
-//!   GetFeature  00 01 LL CC 01 00 ...   LL = level 1..100, CC = charging, r[1] link,
-//!                                       r[4] online flag, r[5] anchor, r[6] asleep flag
+//!   GetFeature  00 01 LL FF 01 00 00 ...   LL = level 1..100, FF = volatile flag (not charging),
+//!                                          r[1] link, r[4] online flag, r[5] anchor, r[6] optional
 //!
+//! The 0xFB reply has no charging field; r[3] flips on its own and must not drive a charging icon.
 //! Only the verified read-only `0xFB` query is sent. The reply shape guards the shared VID:PID,
 //! which Akko, FEKER, Keydous and other brands also use.
 use crate::device::{DeviceKind, DeviceStatus, PollContext};
@@ -20,7 +21,7 @@ const RETRY_MS: u64 = 100;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reading {
-    Online { percent: i32, charging: bool },
+    Online { percent: i32 },
     Asleep { percent: i32 },
 }
 
@@ -46,7 +47,7 @@ pub fn parse_reply(r: &[u8]) -> Option<Reading> {
         if r.len() < 8 || r[4] != 1 || r[5] != 0 {
             return None;
         }
-        return Some(Reading::Online { percent, charging: r[3] != 0 });
+        return Some(Reading::Online { percent });
     }
     if r[4] != 0 || r[5] != 0 || r[6] != 0 {
         return None;
@@ -82,7 +83,7 @@ fn status_from_reading(reading: Reading) -> DeviceStatus {
         ..Default::default()
     };
     match reading {
-        Reading::Online { percent, charging } => DeviceStatus { percent, charging, ..base },
+        Reading::Online { percent } => DeviceStatus { percent, charging: false, ..base },
         Reading::Asleep { percent } => DeviceStatus { percent, asleep: true, ..base },
     }
 }
@@ -126,9 +127,9 @@ mod tests {
     }
 
     #[test]
-    fn parses_online_and_charging_replies() {
-        assert_eq!(parse_reply(&[0x00, 0x01, 0x33, 0x00, 0x01, 0x00, 0x00, 0x00]), Some(Reading::Online { percent: 51, charging: false }));
-        assert_eq!(parse_reply(&[0x00, 0x01, 0x5A, 0x01, 0x01, 0x00, 0x01, 0x00]), Some(Reading::Online { percent: 90, charging: true }));
+    fn parses_online_replies_ignoring_volatile_flag() {
+        assert_eq!(parse_reply(&[0x00, 0x01, 0x33, 0x00, 0x01, 0x00, 0x00, 0x00]), Some(Reading::Online { percent: 51 }));
+        assert_eq!(parse_reply(&[0x00, 0x01, 0x5A, 0x01, 0x01, 0x00, 0x01, 0x00]), Some(Reading::Online { percent: 90 }));
     }
 
     #[test]
@@ -153,7 +154,7 @@ mod tests {
 
     #[test]
     fn online_status_maps_to_wireless_keyboard() {
-        let s = status_from_reading(Reading::Online { percent: 51, charging: false });
+        let s = status_from_reading(Reading::Online { percent: 51 });
         assert_eq!(s.percent, 51);
         assert!(!s.charging);
         assert_eq!(s.kind, DeviceKind::Keyboard);
@@ -182,7 +183,7 @@ mod tests {
         let mut ctx = PollContext { colls: vec![receiver("receiver-a"), receiver("receiver-b")], ..Default::default() };
         poll_with(&mut ctx, |c| {
             let percent = if c.path == "receiver-a" { 30 } else { 70 };
-            Some(status_from_reading(Reading::Online { percent, charging: false }))
+            Some(status_from_reading(Reading::Online { percent }))
         });
         assert_eq!(ctx.out.iter().map(|s| s.percent).collect::<Vec<_>>(), [30, 70]);
         assert_ne!(ctx.out[0].key, ctx.out[1].key);

@@ -17,7 +17,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, GetMenuItemCount, HMENU, MENU_ITEM_FLAGS, MF_CHECKED, MF_ENABLED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED,
 };
 
-use crate::device::{DeviceKind, DeviceStatus, TemperatureUnit};
+use crate::device::{DeviceKind, DeviceStatus};
 use crate::i18n::{n_, tr, trf};
 use crate::install::{self as inst, HKCU};
 use crate::ui::{MenuIcons, glyph};
@@ -31,16 +31,6 @@ pub const NAME_MAX: usize = 48;
 
 fn sub(settings_key: &str, name: &str) -> String {
     format!(r"{settings_key}\{name}")
-}
-
-const TEMPERATURE_UNIT: &str = "TemperatureUnit";
-
-pub fn temperature_unit(settings_key: &str) -> TemperatureUnit {
-    if util::reg_get_dword(settings_key, TEMPERATURE_UNIT) == Some(1) { TemperatureUnit::Fahrenheit } else { TemperatureUnit::Celsius }
-}
-
-pub fn set_temperature_unit(settings_key: &str, unit: TemperatureUnit) -> bool {
-    inst::create(HKCU, settings_key).is_some_and(|k| k.set_dword(TEMPERATURE_UNIT, u32::from(unit == TemperatureUnit::Fahrenheit)))
 }
 
 /// Warning level for one device (the percentage at or below which it turns red).
@@ -1239,8 +1229,7 @@ pub fn forget_unseen(settings_key: &str, now: u64) -> Vec<String> {
     // Earlier versions could leave Known behind after deleting the last-seen date.
     for name in DEVICE_SUBKEYS.iter().copied().chain(["Known"]) {
         if let Some(k) = inst::open(HKCU, &sub(settings_key, name), false) {
-            // The system sensors keep their place: they are never dated, so never forgotten.
-            known.extend(k.values().into_iter().map(|v| v.0).filter(|k| !k.starts_with(crate::sysmon::SYS_PREFIX)));
+            known.extend(k.values().into_iter().map(|v| v.0));
         }
     }
     let undated: Vec<String> = known.into_iter().filter(|k| !seen.contains_key(k)).collect();
@@ -1256,6 +1245,69 @@ pub fn forget_unseen(settings_key: &str, now: u64) -> Vec<String> {
     }
     delete_device_values(settings_key, &gone);
     gone
+}
+
+/// Removes settings of the old system sensors (`sys:*` keys and their widgets) left by earlier
+/// versions. Called once when the taskbar starts.
+pub fn cleanup_sensor_settings(settings_key: &str) -> usize {
+    let mut removed = 0;
+    let widgets = sub(settings_key, "Widgets");
+    let widget_keys: Vec<String> = inst::open(HKCU, &widgets, false)
+        .map(|k| k.subkeys().into_iter().map(|m| format!(r"{widgets}\{m}")).collect())
+        .unwrap_or_default();
+    // The old sensor widgets' layouts and settings trees.
+    for path in std::iter::once(sub(settings_key, "Sensors")).chain(widget_keys.iter().map(|m| format!(r"{m}\Sensors"))) {
+        if inst::delete_tree(HKCU, &path) {
+            removed += 1;
+        }
+    }
+    // Sensor switches in the look of the main widget and of the per-monitor widgets, and the old
+    // dock position of a layout.
+    let legacy_values = [
+        "SystemStats", "CpuTemperature", "GpuTemperature", "NetworkSpeed", "WidgetDock",
+        "TemperatureUnit", "HideTemperatureText", "HotTemperature",
+    ];
+    for path in std::iter::once(settings_key.to_string()).chain(widget_keys) {
+        if let Some(k) = inst::open(HKCU, &path, true) {
+            for name in legacy_values {
+                if k.delete_value(name) {
+                    removed += 1;
+                }
+            }
+            // Only the "Devices" tick stayed; the upper bits were the CPU / RAM / GPU / Network ones.
+            if let Some(mask) = util::reg_get_dword(&path, "LinkedWidgets") {
+                let kept = mask & 1;
+                if kept != mask
+                    && if kept == 0 {
+                        util::reg_delete_value(&path, "LinkedWidgets")
+                    } else {
+                        k.set_dword("LinkedWidgets", kept)
+                    }
+                {
+                    removed += 1;
+                }
+            }
+        }
+    }
+    if util::reg_get_string(settings_key, "SplitHome").is_some_and(|k| k.starts_with("sys:")) && util::reg_delete_value(settings_key, "SplitHome") {
+        removed += 1;
+    }
+    // Per-device values of the old sensor keys (`sys:*`), also in the saved join state.
+    let mut names: Vec<String> = DEVICE_SUBKEYS.iter().map(|n| n.to_string()).collect();
+    names.extend(["Seen".to_string(), "Known".to_string(), "Copied".to_string()]);
+    for name in &names {
+        for path in [sub(settings_key, name), before_join(settings_key, name)] {
+            if let Some(k) = inst::open(HKCU, &path, true) {
+                for (key, _, _) in k.values() {
+                    let sensor = key.starts_with("sys:") || key.split_once('|').is_some_and(|(_, k)| k.starts_with("sys:"));
+                    if sensor && k.delete_value(&key) {
+                        removed += 1;
+                    }
+                }
+            }
+        }
+    }
+    removed
 }
 
 // ---- menus -------------------------------------------------------------------------------------
@@ -1300,7 +1352,6 @@ const ITEM_BATTERY_ONLY: usize = 37;
 const ITEM_RISE_CHARGING: usize = 38;
 const ITEM_GLOW: usize = 39;
 const ITEM_BUDS: usize = 48; // + index into BudsStyle::ALL
-const ITEM_SPEED_TEST: usize = 54;
 const ITEM_CARD_BG: usize = 55;
 const ITEM_RESET_CARD_BG: usize = 56;
 const ITEM_CARD_BG_DIM: usize = 57; // + index into CARD_BG_DIMS
@@ -1312,7 +1363,7 @@ const _: () = assert!(ITEM_CARD_BG_DIM + CARD_BG_DIMS.len() <= ITEM_DPI && ITEM_
 const _: () = assert!(ITEM_COLOR_PRESET + PRESETS.len() <= ITEM_HOVER_CARD && ITEM_BATTERY_ONLY < STRIDE && ITEM_KEEP < STRIDE);
 const _: () = assert!(ITEM_THRESHOLD + THRESHOLDS.len() <= ITEM_SAVE_PROFILE_FIRST && ITEM_SAVE_PROFILE_FIRST + DeviceProfile::ALL.len() <= ITEM_MOVE_BACK && ITEM_RESET_HISTORY < STRIDE);
 const _: () = assert!(ITEM_RESET_ICON < STRIDE);
-const _: () = assert!(ITEM_BUDS + BudsStyle::ALL.len() <= ITEM_SPEED_TEST && ITEM_SPEED_TEST < STRIDE);
+const _: () = assert!(ITEM_BUDS + BudsStyle::ALL.len() <= ITEM_CARD_BG && ITEM_CARD_BG < STRIDE);
 const _: () = assert!(ITEM_CARD_DISMISS_CLICK < STRIDE && ITEM_SAME_NAME_PROMPT < STRIDE);
 const _: () = assert!(ITEM_CARD_BG_DIM + CARD_BG_DIMS.len() <= ITEM_CARD_DELAY && ITEM_CARD_DELAY + HOVER_DELAYS.len() <= STRIDE);
 
@@ -1365,7 +1416,6 @@ pub enum DeviceAction {
     ToggleDpi,
     /// Open the dashboard on a tab (0 overview, 1 history, 2 statistics).
     Dashboard(u8),
-    SpeedTest,
     Rename,
     ResetName,
     BatteryAlerts,
@@ -1542,7 +1592,6 @@ pub fn append_device_menus(
     renamed: &HashSet<String>,
     hidden: &HashSet<String>,
     vertical: bool,
-    units: TemperatureUnit,
     icons: &mut MenuIcons,
 ) -> Vec<Option<NewDeviceDefaults>> {
     let mut previews = vec![None; devices.len()];
@@ -1551,11 +1600,7 @@ pub fn append_device_menus(
             let Ok(sub) = CreatePopupMenu() else { continue };
             MenuIcons::check_or_icon(sub);
             let id = |item: usize| MENU_BASE + i * STRIDE + item;
-            // System sensors have their own readings and settings.
-            let sys = d.is_system();
-            // The network sensor has no icon of its own: custom and glowing icons do not apply.
-            let network = d.kind == DeviceKind::Network;
-            let state = if sys { d.level_in(units) } else { d.charge_text() };
+            let state = d.charge_text();
             let _ = AppendMenuW(sub, MF_STRING | MF_GRAYED, 0, &hs(&format!("{} - {state}", d.name)));
             let _ = AppendMenuW(sub, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
             let only = battery_only(settings_key, &d.key);
@@ -1565,19 +1610,12 @@ pub fn append_device_menus(
                 (ITEM_STATS, n_("Statistics"), glyph::STATISTICS),
             ]
             .into_iter()
-            .filter(|_| !sys)
             {
                 let grey = if only && item != ITEM_DASHBOARD { MF_GRAYED } else { MF_ENABLED };
                 let _ = AppendMenuW(sub, MF_STRING | grey, id(item), &hs(&tr(label)));
                 icons.set(sub, id(item) as u32, false, g);
             }
-            if network {
-                let _ = AppendMenuW(sub, MF_STRING, id(ITEM_SPEED_TEST), &hs(&tr("Internet speed test (browser)...")));
-                icons.set(sub, id(ITEM_SPEED_TEST) as u32, false, glyph::STATISTICS);
-            }
-            if !sys || network {
-                let _ = AppendMenuW(sub, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
-            }
+            let _ = AppendMenuW(sub, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
             let _ = AppendMenuW(sub, MF_STRING, id(ITEM_RENAME), &hs(&tr("Rename device...")));
             icons.set(sub, id(ITEM_RENAME) as u32, false, glyph::RENAME);
             if renamed.contains(&d.key) {
@@ -1596,58 +1634,54 @@ pub fn append_device_menus(
             };
             // Not while "Lock device positions" is on.
             let free = !ORDER_LOCKED.load(std::sync::atomic::Ordering::Relaxed);
-            // Devices and sensors are on two widgets: each moves among its own.
-            let same = |j: usize| devices.get(j).is_some_and(|o| o.is_system() == sys);
-            for (item, (label, g), enabled) in [(ITEM_MOVE_BACK, back, free && i > 0 && same(i - 1)), (ITEM_MOVE_ON, on, free && same(i + 1))] {
+            for (item, (label, g), enabled) in [(ITEM_MOVE_BACK, back, free && i > 0), (ITEM_MOVE_ON, on, free && i + 1 < devices.len())] {
                 let _ = AppendMenuW(sub, MF_STRING | if enabled { MF_ENABLED } else { MF_GRAYED }, id(item), &hs(&tr(label)));
                 icons.set(sub, id(item) as u32, false, g);
             }
-            if !sys {
-                // Connections: two connections of one physical device read as one (#644).
-                if let Ok(links) = CreatePopupMenu() {
-                    let merged = merged_targets(settings_key);
-                    // A device already joined can only be separated, not joined again (nor joined into).
-                    // `off`: connections not there now (a receiver and Bluetooth are never on together,
-                    // #818); their ids follow the connected ones.
-                    let all: Vec<&DeviceStatus> = devices.iter().chain(off).take(MERGE_STRIDE).collect();
-                    let targets: Vec<usize> = (0..all.len()).filter(|&j| j != i && !all[j].is_system() && !is_merged(&merged, &all[j].key)).collect();
-                    if !targets.is_empty() && !is_merged(&merged, &d.key) && let Ok(join) = CreatePopupMenu() {
-                        for j in targets {
-                            let other = all[j];
-                            let gone = if j < devices.len() { String::new() } else { format!(", {}", tr("Disconnected")) };
-                            let label = format!("{} ({}{gone})", other.name, tr(&other.via));
-                            let _ = AppendMenuW(join, MF_STRING, MERGE_ID_BASE + i * MERGE_STRIDE + j, &hs(&label));
-                        }
-                        attach_submenu(links, join, &tr("Join with another connection"), icons, glyph::SYNC);
+            // Connections: two connections of one physical device read as one (#644).
+            if let Ok(links) = CreatePopupMenu() {
+                let merged = merged_targets(settings_key);
+                // A device already joined can only be separated, not joined again (nor joined into).
+                // `off`: connections not there now (a receiver and Bluetooth are never on together,
+                // #818); their ids follow the connected ones.
+                let all: Vec<&DeviceStatus> = devices.iter().chain(off).take(MERGE_STRIDE).collect();
+                let targets: Vec<usize> = (0..all.len()).filter(|&j| j != i && !is_merged(&merged, &all[j].key)).collect();
+                if !targets.is_empty() && !is_merged(&merged, &d.key) && let Ok(join) = CreatePopupMenu() {
+                    for j in targets {
+                        let other = all[j];
+                        let gone = if j < devices.len() { String::new() } else { format!(", {}", tr("Disconnected")) };
+                        let label = format!("{} ({}{gone})", other.name, tr(&other.via));
+                        let _ = AppendMenuW(join, MF_STRING, MERGE_ID_BASE + i * MERGE_STRIDE + j, &hs(&label));
                     }
-                    if is_merged(&merged, &d.key) && !was_separated(settings_key, &d.key) {
-                        let _ = AppendMenuW(links, MF_STRING, id(ITEM_UNMERGE), &hs(&tr("Separate the connections again")));
-                        icons.set(links, id(ITEM_UNMERGE) as u32, false, glyph::RESET);
-                    }
-                    if GetMenuItemCount(Some(links)) > 0 {
-                        MenuIcons::check_or_icon(links);
-                        attach_submenu(sub, links, &tr("Connections"), icons, glyph::SYNC);
-                    }
+                    attach_submenu(links, join, &tr("Join with another connection"), icons, glyph::SYNC);
                 }
-                let _ = AppendMenuW(sub, MF_STRING, id(ITEM_BATTERY_ALERTS), &hs(&tr("Battery alerts...")));
-                icons.set(sub, id(ITEM_BATTERY_ALERTS) as u32, false, glyph::BELL);
-                if let Ok(save_to) = CreatePopupMenu() {
-                    let defaults = NewDeviceDefaults::from_device(settings_key, &d.key);
-                    if let Ok(preview) = CreatePopupMenu() {
-                        defaults.append_summary(preview);
-                        let _ = AppendMenuW(save_to, MF_STRING | MF_POPUP, preview.0 as usize, &hs(&tr("Preview")));
-                        icons.set(save_to, 0, true, glyph::VIEW);
-                        let _ = AppendMenuW(save_to, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
-                    }
-                    for (index, profile) in DeviceProfile::ALL.into_iter().enumerate() {
-                        let command = id(ITEM_SAVE_PROFILE_FIRST + index);
-                        let check = if profile.stored(settings_key) == Some(defaults) { MF_CHECKED } else { MF_UNCHECKED };
-                        let _ = AppendMenuW(save_to, MF_STRING | check, command, &hs(&profile.label()));
-                        icons.set(save_to, command as u32, false, profile.glyph());
-                    }
-                    attach_submenu(sub, save_to, &tr("Set as defaults for new devices"), icons, glyph::COPY);
-                    previews[i] = Some(defaults);
+                if is_merged(&merged, &d.key) && !was_separated(settings_key, &d.key) {
+                    let _ = AppendMenuW(links, MF_STRING, id(ITEM_UNMERGE), &hs(&tr("Separate the connections again")));
+                    icons.set(links, id(ITEM_UNMERGE) as u32, false, glyph::RESET);
                 }
+                if GetMenuItemCount(Some(links)) > 0 {
+                    MenuIcons::check_or_icon(links);
+                    attach_submenu(sub, links, &tr("Connections"), icons, glyph::SYNC);
+                }
+            }
+            let _ = AppendMenuW(sub, MF_STRING, id(ITEM_BATTERY_ALERTS), &hs(&tr("Battery alerts...")));
+            icons.set(sub, id(ITEM_BATTERY_ALERTS) as u32, false, glyph::BELL);
+            if let Ok(save_to) = CreatePopupMenu() {
+                let defaults = NewDeviceDefaults::from_device(settings_key, &d.key);
+                if let Ok(preview) = CreatePopupMenu() {
+                    defaults.append_summary(preview);
+                    let _ = AppendMenuW(save_to, MF_STRING | MF_POPUP, preview.0 as usize, &hs(&tr("Preview")));
+                    icons.set(save_to, 0, true, glyph::VIEW);
+                    let _ = AppendMenuW(save_to, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
+                }
+                for (index, profile) in DeviceProfile::ALL.into_iter().enumerate() {
+                    let command = id(ITEM_SAVE_PROFILE_FIRST + index);
+                    let check = if profile.stored(settings_key) == Some(defaults) { MF_CHECKED } else { MF_UNCHECKED };
+                    let _ = AppendMenuW(save_to, MF_STRING | check, command, &hs(&profile.label()));
+                    icons.set(save_to, command as u32, false, profile.glyph());
+                }
+                attach_submenu(sub, save_to, &tr("Set as defaults for new devices"), icons, glyph::COPY);
+                previews[i] = Some(defaults);
             }
             let _ = AppendMenuW(sub, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
             let _ = AppendMenuW(sub, MF_STRING, id(ITEM_SETTINGS), &hs(&tr("All settings of this device...")));
@@ -1662,7 +1696,6 @@ pub fn append_device_menus(
             let _ = AppendMenuW(menu, MF_STRING | MF_POPUP, sub.0 as usize, &hs(&label));
             let glyph = match d.kind {
                 DeviceKind::Earbuds => crate::ui::glyph::EARBUDS,
-                _ if sys => glyph::STATISTICS,
                 k => k.glyph(),
             };
             icons.set(menu, n as u32, true, glyph);
@@ -1697,8 +1730,6 @@ pub fn row_action(item: usize) -> Option<DeviceAction> {
 /// Every setting of one device that is not in its menu, each with what it does. Shared by the
 /// dashboard's Settings tab, so the menu can stay short.
 pub fn device_setting_rows(settings_key: &str, d: &DeviceStatus) -> Vec<SettingRow> {
-    let sys = d.is_system();
-    let network = d.kind == DeviceKind::Network;
     let only = battery_only(settings_key, &d.key);
     let mut rows = Vec::new();
     let section = std::cell::Cell::new("");
@@ -1735,7 +1766,7 @@ pub fn device_setting_rows(settings_key: &str, d: &DeviceStatus) -> Vec<SettingR
                 (ITEM_CARD_DISMISS_CLICK, tr("When I click elsewhere (like Control Center)"), dismiss == CardDismiss::OutsideClick),
             ]));
     }
-    if mode.details() && !sys && !only {
+    if mode.details() && !only {
         add(glyph::STATISTICS, n_("Battery chart on the card"), n_("Draws the last hours of the battery level on the card."),
             toggle(ITEM_CARD_CHART, card_chart(settings_key, &d.key)));
         add(glyph::CLOCK, n_("Time left on the card"), n_("Shows the estimated time until empty, or until full while charging."),
@@ -1748,27 +1779,25 @@ pub fn device_setting_rows(settings_key: &str, d: &DeviceStatus) -> Vec<SettingR
 
     // The icon.
     section.set(n_("Icon"));
-    if !network {
-        let current = icon_color(settings_key, &d.key);
-        let brand = brand_rgb(d.vid).is_some();
-        let current = if current == IconColor::Brand && !brand { IconColor::Taskbar } else { current };
-        let mut colours = vec![(ITEM_COLOR_TASKBAR, tr("Taskbar colour"), current == IconColor::Taskbar)];
-        if brand {
-            colours.push((ITEM_COLOR_BRAND, tr("Brand colour"), current == IconColor::Brand));
-        }
-        colours.push((ITEM_COLOR_CUSTOM, tr("Custom colour..."), matches!(current, IconColor::Rgb(..))));
-        add(glyph::COLOR, n_("Icon colour"),
-            n_("The colour of the device icon on the taskbar: the taskbar's own text colour, the colour of the device's brand, or one you pick."),
-            Control::Choice(colours));
-        add(glyph::GLOW, n_("Glowing icon"), n_("Draws a soft glow around the icon in its colour, so it stands out on a busy taskbar."),
-            toggle(ITEM_GLOW, glow(settings_key, &d.key)));
-        add(glyph::PICTURE, n_("Custom icon"),
-            n_("Use your own picture (ICO or PNG) in place of the built-in device icon."),
-            Control::Choice(vec![
-                (ITEM_CUSTOM_ICON, tr("Custom icon..."), false),
-                (ITEM_RESET_ICON, tr("Use the built-in icon"), false),
-            ]));
+    let current = icon_color(settings_key, &d.key);
+    let brand = brand_rgb(d.vid).is_some();
+    let current = if current == IconColor::Brand && !brand { IconColor::Taskbar } else { current };
+    let mut colours = vec![(ITEM_COLOR_TASKBAR, tr("Taskbar colour"), current == IconColor::Taskbar)];
+    if brand {
+        colours.push((ITEM_COLOR_BRAND, tr("Brand colour"), current == IconColor::Brand));
     }
+    colours.push((ITEM_COLOR_CUSTOM, tr("Custom colour..."), matches!(current, IconColor::Rgb(..))));
+    add(glyph::COLOR, n_("Icon colour"),
+        n_("The colour of the device icon on the taskbar: the taskbar's own text colour, the colour of the device's brand, or one you pick."),
+        Control::Choice(colours));
+    add(glyph::GLOW, n_("Glowing icon"), n_("Draws a soft glow around the icon in its colour, so it stands out on a busy taskbar."),
+        toggle(ITEM_GLOW, glow(settings_key, &d.key)));
+    add(glyph::PICTURE, n_("Custom icon"),
+        n_("Use your own picture (ICO or PNG) in place of the built-in device icon."),
+        Control::Choice(vec![
+            (ITEM_CUSTOM_ICON, tr("Custom icon..."), false),
+            (ITEM_RESET_ICON, tr("Use the built-in icon"), false),
+        ]));
     let has_bg = card_bg_file(settings_key, &d.key).is_some();
     let mut bg = vec![(ITEM_CARD_BG, tr("Card background..."), false)];
     if has_bg {
@@ -1789,34 +1818,30 @@ pub fn device_setting_rows(settings_key: &str, d: &DeviceStatus) -> Vec<SettingR
 
     // Warnings.
     section.set(n_("Warnings"));
-    if !sys {
-        let t = threshold(settings_key, &d.key);
-        add(glyph::WARNING, n_("Red warning level"), n_("At or below this battery level the icon turns red."),
-            Control::Choice(THRESHOLDS.iter().enumerate().map(|(j, v)| (ITEM_THRESHOLD + j, format!("{v}%"), *v == t)).collect()));
-        add(glyph::WARNING, n_("Red icon at the warning level"), n_("Turn the icon red at the level above. Off keeps the icon's normal colour."),
-            toggle(ITEM_RED_ICON, red_icon(settings_key, &d.key)));
-        add(glyph::BELL, n_("Battery alerts"), n_("A notification and optional sound when the battery gets low or is full. Opens its own window."),
-            button(ITEM_BATTERY_ALERTS, n_("Battery alerts..."), true));
-    }
+    let t = threshold(settings_key, &d.key);
+    add(glyph::WARNING, n_("Red warning level"), n_("At or below this battery level the icon turns red."),
+        Control::Choice(THRESHOLDS.iter().enumerate().map(|(j, v)| (ITEM_THRESHOLD + j, format!("{v}%"), *v == t)).collect()));
+    add(glyph::WARNING, n_("Red icon at the warning level"), n_("Turn the icon red at the level above. Off keeps the icon's normal colour."),
+        toggle(ITEM_RED_ICON, red_icon(settings_key, &d.key)));
+    add(glyph::BELL, n_("Battery alerts"), n_("A notification and optional sound when the battery gets low or is full. Opens its own window."),
+        button(ITEM_BATTERY_ALERTS, n_("Battery alerts..."), true));
 
     // On the taskbar.
     section.set(n_("On the taskbar"));
-    if !sys {
-        add(glyph::PIN, n_("Keep on the taskbar when disconnected"),
-            n_("When the device disconnects, its last known level stays on the taskbar instead of the device disappearing."),
-            toggle(ITEM_KEEP, kept(settings_key).contains(&d.key)));
-        add(glyph::STATISTICS, n_("Battery only"),
-            n_("Shows just the battery level. No history, statistics or time forecast is recorded or displayed for this device."),
-            toggle(ITEM_BATTERY_ONLY, only));
-        if d.kind == DeviceKind::Phone {
-            add(glyph::REFRESH, n_("Rising level means charging (experimental)"),
-                n_("Some phones do not report whether they are charging. With this on, a level that goes up is taken as charging."),
-                toggle(ITEM_RISE_CHARGING, rise_charging(settings_key, &d.key)));
-        }
-        add(glyph::SYNC, n_("Ask to join devices with the same name"),
-            n_("A device connected two ways (for example Bluetooth and a receiver) can be offered as one. This applies to all devices."),
-            toggle(ITEM_SAME_NAME_PROMPT, same_name_prompt(settings_key)));
+    add(glyph::PIN, n_("Keep on the taskbar when disconnected"),
+        n_("When the device disconnects, its last known level stays on the taskbar instead of the device disappearing."),
+        toggle(ITEM_KEEP, kept(settings_key).contains(&d.key)));
+    add(glyph::STATISTICS, n_("Battery only"),
+        n_("Shows just the battery level. No history, statistics or time forecast is recorded or displayed for this device."),
+        toggle(ITEM_BATTERY_ONLY, only));
+    if d.kind == DeviceKind::Phone {
+        add(glyph::REFRESH, n_("Rising level means charging (experimental)"),
+            n_("Some phones do not report whether they are charging. With this on, a level that goes up is taken as charging."),
+            toggle(ITEM_RISE_CHARGING, rise_charging(settings_key, &d.key)));
     }
+    add(glyph::SYNC, n_("Ask to join devices with the same name"),
+        n_("A device connected two ways (for example Bluetooth and a receiver) can be offered as one. This applies to all devices."),
+        toggle(ITEM_SAME_NAME_PROMPT, same_name_prompt(settings_key)));
     rows
 }
 
@@ -1837,7 +1862,6 @@ pub fn decode_menu_id(id: usize) -> Option<(usize, DeviceAction)> {
         ITEM_HISTORY => DeviceAction::Dashboard(1),
         ITEM_STATS => DeviceAction::Dashboard(2),
         ITEM_SETTINGS => DeviceAction::Dashboard(3),
-        ITEM_SPEED_TEST => DeviceAction::SpeedTest,
         ITEM_RENAME => DeviceAction::Rename,
         ITEM_RESET_NAME => DeviceAction::ResetName,
         ITEM_BATTERY_ALERTS => DeviceAction::BatteryAlerts,
@@ -1902,17 +1926,6 @@ mod tests {
         assert_eq!(captions(&["Basilisk", "Basic"]), ["1", "2"]);
         assert_eq!(captions(&["Logitech G Pro", "Logitech G Pro"]), ["1", "2"]);
         assert_eq!(captions(&["Mouse", ""]), ["MOU", "1"]);
-    }
-
-    #[test]
-    fn temperature_unit_is_saved_and_defaults_to_celsius() {
-        let key = format!(r"Software\BatteryHubTest-temperature-unit-{}", std::process::id());
-        assert_eq!(temperature_unit(&key), TemperatureUnit::Celsius);
-        assert!(set_temperature_unit(&key, TemperatureUnit::Fahrenheit));
-        assert_eq!(temperature_unit(&key), TemperatureUnit::Fahrenheit);
-        assert!(set_temperature_unit(&key, TemperatureUnit::Celsius));
-        assert_eq!(temperature_unit(&key), TemperatureUnit::Celsius);
-        assert!(inst::delete_tree(HKCU, &key));
     }
 
     #[test]
@@ -2103,7 +2116,7 @@ mod tests {
                 let root = CreatePopupMenu().unwrap();
                 let previews = append_device_menus(
                     root, std::slice::from_ref(&device), &[], &sk, &HashSet::new(), &HashSet::new(),
-                    false, TemperatureUnit::Celsius, &mut icons,
+                    false, &mut icons,
                 );
                 let device_menu = GetSubMenu(root, 0);
                 // Only the basics are in the menu; "Set as defaults for new devices" is its last submenu.
@@ -2228,7 +2241,6 @@ mod tests {
         assert_eq!(decode_menu_id(MENU_BASE + ITEM_SAME_NAME_PROMPT), Some((0, DeviceAction::ToggleSameNamePrompt)));
         assert_eq!(decode_menu_id(MENU_BASE + STRIDE + ITEM_CUSTOM_ICON), Some((1, DeviceAction::CustomIcon)));
         assert_eq!(decode_menu_id(MENU_BASE + STRIDE + ITEM_RESET_ICON), Some((1, DeviceAction::ResetIcon)));
-        assert_eq!(decode_menu_id(MENU_BASE + 2 * STRIDE + ITEM_SPEED_TEST), Some((2, DeviceAction::SpeedTest)));
     }
 
     #[test]

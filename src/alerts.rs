@@ -192,8 +192,7 @@ impl BedtimeAlerts {
 
     /// `device` needs the reminder: at or below `below` percent, not charging, not reminded yet.
     pub fn due(&self, device: &DeviceStatus, below: i32) -> bool {
-        !device.is_system()
-            && !device.key.starts_with("demo:")
+        !device.key.starts_with("demo:")
             && device.connected
             && !device.charging
             && !device.is_full()
@@ -214,7 +213,7 @@ pub struct VoiceAlerts {
 
 impl VoiceAlerts {
     pub fn observe(&mut self, device: &DeviceStatus) -> Option<u8> {
-        if device.is_system() || device.key.starts_with("demo:") || !device.connected || device.asleep || !(0..=100).contains(&device.percent) {
+        if device.key.starts_with("demo:") || !device.connected || device.asleep || !(0..=100).contains(&device.percent) {
             return None;
         }
         let mut stage = self.stages.get(&device.key).copied().unwrap_or(0);
@@ -882,12 +881,10 @@ mod tests {
         assert_eq!(alerts.observe(&dev), None);
         dev.percent = 20;
         assert_eq!(alerts.observe(&dev), Some(20));
-        // Charging / full / system sensors never trigger voice alerts.
+        // Charging / full devices never trigger voice alerts.
         dev.charging = true;
         dev.percent = 5;
         assert_eq!(alerts.observe(&dev), None);
-        let sys = DeviceStatus { key: "sys:cpu".into(), kind: crate::DeviceKind::Cpu, connected: true, percent: 5, ..Default::default() };
-        assert_eq!(alerts.observe(&sys), None);
     }
 
     #[test]

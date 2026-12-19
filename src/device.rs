@@ -5,31 +5,6 @@ use crate::drivers;
 use crate::hid::{self, HidColl};
 use crate::i18n::n_;
 
-/// Display unit. Sensor readings and their history are kept in Celsius.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TemperatureUnit {
-    #[default]
-    Celsius,
-    Fahrenheit,
-}
-
-impl TemperatureUnit {
-    pub fn symbol(self) -> &'static str {
-        match self {
-            Self::Celsius => "°C",
-            Self::Fahrenheit => "°F",
-        }
-    }
-
-    pub fn display(self, celsius: f64) -> String {
-        let value = match self {
-            Self::Celsius => celsius,
-            Self::Fahrenheit => celsius * 9.0 / 5.0 + 32.0,
-        };
-        format!("{} {}", value.round() as i64, self.symbol())
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum DeviceKind {
     #[default]
@@ -44,12 +19,6 @@ pub enum DeviceKind {
     Earbuds,
     /// A speaker (e.g. a portable Bluetooth box). Append new kinds: this is serialised by number.
     Speaker,
-    /// The system sensors of sysmon.rs (CPU, GPU, RAM): not battery devices.
-    Cpu,
-    Gpu,
-    Memory,
-    /// Download and upload speed (sysmon.rs).
-    Network,
 }
 
 impl DeviceKind {
@@ -64,8 +33,6 @@ impl DeviceKind {
             DeviceKind::Phone => '\u{E8EA}',
             DeviceKind::Microphone => '\u{E720}',
             DeviceKind::Other => '\u{E83F}',
-            // Not used: device_icon draws these kinds' names as text instead.
-            DeviceKind::Cpu | DeviceKind::Gpu | DeviceKind::Memory | DeviceKind::Network => '\u{E83F}',
         }
     }
 
@@ -84,10 +51,6 @@ impl DeviceKind {
             DeviceKind::Microphone => n_("Microphone"),
             DeviceKind::Earbuds => n_("Earbuds"),
             DeviceKind::Speaker => n_("Speaker"),
-            DeviceKind::Cpu => n_("CPU"),
-            DeviceKind::Gpu => n_("GPU"),
-            DeviceKind::Memory => n_("RAM"),
-            DeviceKind::Network => n_("Network"),
             DeviceKind::Other => n_("Device"),
         }
     }
@@ -194,8 +157,6 @@ pub struct DeviceStatus {
     /// false: receiver present, device switched off.
     pub connected: bool,
     pub millivolts: i32,
-    /// The temperature in °C for a temperature sensor.
-    pub temp: Option<i32>,
     /// Keep showing the last value this long if the device stops answering.
     pub grace_sec: u32,
     /// A silent poll keeps the last reading and allows a quick retry instead of inferring sleep.
@@ -232,7 +193,6 @@ impl Default for DeviceStatus {
             asleep: false,
             connected: true,
             millivolts: 0,
-            temp: None,
             grace_sec: 0,
             retry_on_silent_read: false,
             vid: 0,
@@ -313,23 +273,9 @@ impl DeviceStatus {
         self.is_full() || (self.is_charging_estimated() && self.percent >= 100)
     }
 
-    /// A system sensor of sysmon.rs (CPU, GPU, RAM): its percent is the load, not a battery
-    /// level, so it takes no battery history, warnings or figures.
-    pub fn is_system(&self) -> bool {
-        matches!(self.kind, DeviceKind::Cpu | DeviceKind::Gpu | DeviceKind::Memory | DeviceKind::Network)
-    }
-
-    /// Reading text in the default unit.
+    /// Reading text, such as "32%", "Low", or "?".
     pub fn level(&self) -> String {
-        self.level_in(TemperatureUnit::default())
-    }
-
-    /// Reading text, such as "32%", "32% 51 °C", "Low", or "?".
-    pub fn level_in(&self, units: TemperatureUnit) -> String {
-        if let Some(celsius) = self.temp {
-            let temperature = units.display(f64::from(celsius));
-            if self.percent >= 0 { format!("{}% {temperature}", self.percent) } else { temperature }
-        } else if self.percent >= 0 {
+        if self.percent >= 0 {
             format!("{}%", self.percent)
         } else if !self.level_text.is_empty() {
             self.level_text.clone()

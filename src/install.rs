@@ -286,6 +286,27 @@ impl Key {
         out
     }
 
+    /// Names of the subkeys directly below this key.
+    pub fn subkeys(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut name = vec![0u16; 260];
+        let mut i = 0;
+        loop {
+            let mut len = name.len() as u32;
+            let r = unsafe { RegEnumKeyExW(self.0, i, Some(PWSTR(name.as_mut_ptr())), &mut len, None, None, None, None) };
+            if r == ERROR_MORE_DATA && name.len() < 1 << 14 {
+                name.resize(name.len() * 2, 0);
+                continue;
+            }
+            if r != ERROR_SUCCESS {
+                break;
+            }
+            i += 1;
+            out.push(String::from_utf16_lossy(&name[..len as usize]));
+        }
+        out
+    }
+
     pub fn set_string(&self, name: &str, value: &str) -> bool {
         let w = crate::util::wide(value);
         let bytes = unsafe { std::slice::from_raw_parts(w.as_ptr() as *const u8, w.len() * 2) };
