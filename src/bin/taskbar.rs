@@ -3105,9 +3105,8 @@ impl App {
         batteryhub::tray_probe::room(bar, br, x0.x, x0.x + w, self.main, WM_TRAY_PROBED, age, shown)
     }
 
-    /// Whether the widget in `strip` fits in the user's style or as rings.
-    #[allow(clippy::too_many_arguments)]
-    fn room_or_squeeze(&mut self, strip: HWND, bar: HWND, br: RECT, left: i32, top: i32, w: i32, right: i32, _s: f32, lay: &Layout) -> Option<bool> {
+    /// Whether the widget in `strip` has room at this place in the user's style.
+    fn fits(&self, strip: HWND, bar: HWND, br: RECT, left: i32, top: i32, w: i32, right: i32, lay: &Layout) -> Option<bool> {
         let shown = unsafe { IsWindowVisible(strip).as_bool() };
         self.fits_at(bar, br, left, top, w, right, lay, shown)
     }
@@ -4989,7 +4988,7 @@ impl App {
                 }
             }
             // Not enough room beside this taskbar's task buttons: rings, else hidden (see tick).
-            let Some(room) = self.room_or_squeeze(strip, bar, br, left, top, size.cx, right, s, &lay) else {
+            let Some(room) = self.fits(strip, bar, br, left, top, size.cx, right, &lay) else {
                 return true;
             };
             if !sensor {
@@ -5311,7 +5310,7 @@ impl App {
             let room = if dock.is_some() {
                 Some(true)
             } else {
-                self.room_or_squeeze(self.strip, self.taskbar, bar, left, top, self.mv.size.cx, right, self.scale(), &lay)
+                self.fits(self.strip, self.taskbar, bar, left, top, self.mv.size.cx, right, &lay)
             };
             let Some(room) = room else { return };
             self.rooms.borrow_mut().insert(self.taskbar.0 as isize, room);

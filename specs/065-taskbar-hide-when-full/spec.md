@@ -6,7 +6,7 @@
 
 ## 需求
 
-1. 无空间直接隐藏，不再退回环样式：`room_or_squeeze` 只返回 `fits_at` 结果，删除 `squeeze_step` 调用。
+1. 无空间直接隐藏，不再退回环样式：`room_or_squeeze` 只返回 `fits_at` 结果，删除 `squeeze_step` 调用；随后改名为 `fits` 并去掉未用参数 `s`。
 2. `NO_ROOM_GRACE` 10s → **0s**，无空间当次 tick（`TIMER_PLACE = 1000`）立即 `start_pop(strip, true)` 隐藏。
 3. 清理环样式回退的全部残留：
    - 常量 `REGROW_AFTER`、`WM_RESQUEEZE`
@@ -14,6 +14,7 @@
    - `render` 中 `squeezed` 分支与 `drop_sensor_strip` 中的 `squeezed.remove`
    - `main_proc` 的 `WM_RESQUEEZE` 分支
    - 函数 `squeeze_step` 与测试 `rings_are_tried_before_giving_up`
+   - 说明：CI 第一道门禁是 `cargo fmt --all -- --check`，`ca05030` 在 Formatting 步失败（exit 1），后续步骤未执行
 4. 保留不动：`ring_width`（环样式宽度测量，用户主动选环样式时用）、`CROWDED_ENTER_TICKS = 15`、`CROWDED_CONFIRM_TICKS = 3`、`ROOM_SAID_TICKS = 30`、提示文案与 `lang/zh-CN.txt`。
 
 ## 验收
