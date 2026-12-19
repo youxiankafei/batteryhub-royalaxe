@@ -50,13 +50,9 @@ const WM_SAME_NAME_PROMPT: u32 = WM_APP + 10;
 
 /// How often a popup widget is drawn again in case Windows lost its image.
 const REDRAW_EVERY: std::time::Duration = std::time::Duration::from_millis(2_900);
-/// A widget drawn as rings for lack of room stays so at least this long.
-const REGROW_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Opens the menu a notification-area icon asked for (see WM_TRAY).
 const WM_TRAY_MENU: u32 = WM_APP + 32;
-/// A widget changed between its own style and rings for lack of room: draw it again.
-const WM_RESQUEEZE: u32 = WM_APP + 31;
 /// Another window came to the front: copies over a full-screen window step aside at once.
 const WM_FOREGROUND: u32 = WM_APP + 20;
 /// A background write of the history finished (wparam: 1 = written).
@@ -298,7 +294,7 @@ const CROWDED_CONFIRM_TICKS: u32 = 3;
 /// indicators come and go for several seconds, which must not switch modes and back (#609).
 const CROWDED_ENTER_TICKS: u32 = 15;
 /// A shown widget without room stays that long (following the notification area) before it hides.
-const NO_ROOM_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+const NO_ROOM_GRACE: std::time::Duration = std::time::Duration::from_secs(0);
 /// Seconds without room before a notification says so: Windows' own indicators (microphone,
 /// location) take the space for a short while.
 const ROOM_SAID_TICKS: u32 = 30;
@@ -841,13 +837,6 @@ struct App {
     level_frame: bool,
     /// When each popup widget was last drawn again just in case (see place_widget).
     redrawn: HashMap<isize, Instant>,
-    /// Widgets drawn in the ring style (narrower) because their own style has no room, each with
-    /// the moment it became so.
-    squeezed: RefCell<HashMap<isize, Instant>>,
-    /// Widgets that just changed between the two: they pop in once drawn (WM_RESQUEEZE).
-    resqueezed: RefCell<Vec<HWND>>,
-    /// Width a squeezed widget would have in the style the user chose.
-    full_w: HashMap<isize, i32>,
     /// (strip's screen x, tries) to have a segmented taskbar take the strip in (#850).
     segment_tries: (i32, u32),
     /// The notification area's left edge and when it was last there (`hold_tray_edge`).
@@ -2610,7 +2599,6 @@ impl App {
         self.mirror_glides.borrow_mut().retain(|g| g.0 != strip);
         self.views.remove(&(strip.0 as isize));
         self.device_strips.remove(&(strip.0 as isize));
-        self.squeezed.borrow_mut().remove(&(strip.0 as isize));
         if is_our_strip(strip) {
             unsafe {
                 let _ = DestroyWindow(strip);
@@ -3056,20 +3044,7 @@ impl App {
     /// window (the device held by the mouse is drawn there only).
     fn render(&mut self, v: &mut View, items: Vec<Item>, t: Target, strip: HWND) {
         let drag_here = self.drag.is_some() && strip == self.drag_on;
-        let key = strip.0 as isize;
         let (own_ring, own_ring_percent, own_show_bar) = (self.ring, self.ring_percent, self.show_bar);
-        let known = self.level_frame && self.full_w.contains_key(&key) && self.levels_changing();
-        if !(own_ring && !own_ring_percent && !own_show_bar) && !t.vertical && self.squeezed.borrow().contains_key(&key) {
-            // How wide it would be as chosen (it goes back to that as soon as that fits).
-            if !known {
-                let pieces = self.pieces(&items, t.s, false);
-                let full = self.render_row(None, &pieces, &items, t.extent, t.s, t.shift_y, false, self.row_padding(strip));
-                self.full_w.insert(key, full);
-            }
-            self.ring = true;
-            self.ring_percent = false;
-            self.show_bar = false;
-        }
         let pieces = self.pieces(&items, t.s, t.vertical);
         if t.vertical {
             let w = t.extent.clamp((32.0 * t.s).round() as i32, (160.0 * t.s).round() as i32);
@@ -3132,44 +3107,9 @@ impl App {
 
     /// Whether the widget in `strip` fits in the user's style or as rings.
     #[allow(clippy::too_many_arguments)]
-    fn room_or_squeeze(&mut self, strip: HWND, bar: HWND, br: RECT, left: i32, top: i32, w: i32, right: i32, s: f32, lay: &Layout) -> Option<bool> {
-        let key = strip.0 as isize;
-        let squeezed = self.squeezed.borrow().contains_key(&key);
+    fn room_or_squeeze(&mut self, strip: HWND, bar: HWND, br: RECT, left: i32, top: i32, w: i32, right: i32, _s: f32, lay: &Layout) -> Option<bool> {
         let shown = unsafe { IsWindowVisible(strip).as_bool() };
-        let fits = self.fits_at(bar, br, left, top, w, right, lay, shown)?;
-        let lk = self.look_for_bar(bar);
-        let (now, room) = squeeze_step(!(lk.ring && !lk.ring_percent && !lk.show_bar), squeezed, fits, || {
-            if !squeezed {
-                if self.is_sensor(strip) {
-                    return Some(true);
-                }
-                let width = self.ring_width(strip, bar, lk)?;
-                let left = self.spot_left(strip, bar, br, right, width, s, lay)?;
-                return self.fits_at(bar, br, left, top, width, right, lay, shown);
-            }
-            // Should "fits as rings" and "fits as chosen" ever disagree, it changes at most once in
-            // REGROW_AFTER instead of redrawing itself in a loop.
-            if self.squeezed.borrow().get(&key).is_some_and(|since| since.elapsed() < REGROW_AFTER) {
-                return Some(false);
-            }
-            let &full = self.full_w.get(&key)?;
-            // `shown` false: only a real answer lets it grow again.
-            let left = self.spot_left(strip, bar, br, right, full, s, lay)?;
-            self.fits_at(bar, br, left, top, full, right, lay, false)
-        })?;
-        if now != squeezed {
-            dbg_log(&format!("widget {key:X}: drawn as rings for lack of room: {now}"));
-            if now {
-                self.squeezed.borrow_mut().insert(key, Instant::now());
-            } else {
-                self.squeezed.borrow_mut().remove(&key);
-            }
-            self.resqueezed.borrow_mut().push(strip);
-            unsafe {
-                let _ = PostMessageW(Some(self.main), WM_RESQUEEZE, WPARAM(0), LPARAM(0));
-            }
-        }
-        Some(room)
+        self.fits_at(bar, br, left, top, w, right, lay, shown)
     }
 
     /// Horizontal taskbar: the devices side by side, `bar_h` high.
@@ -10628,21 +10568,6 @@ fn compact_lines(pieces: &[(Option<usize>, i32)]) -> (i32, i32) {
     (icon, row)
 }
 
-/// A horizontal widget's room: `fits` as it is drawn now, `other_fits` in the other style.
-/// Returns (drawn as rings from now on, there is room), or None while checking whether rings fit.
-fn squeeze_step(can_squeeze: bool, squeezed: bool, fits: bool, other_fits: impl FnOnce() -> Option<bool>) -> Option<(bool, bool)> {
-    match (can_squeeze, squeezed) {
-        (false, _) => Some((false, fits)),
-        (true, false) if fits => Some((false, true)),
-        (true, false) => {
-            let rings_fit = other_fits()?;
-            Some((rings_fit, rings_fit))
-        }
-        (true, true) if other_fits() == Some(true) => Some((false, true)),
-        (true, true) => Some((true, fits)),
-    }
-}
-
 /// Text shown when hovering a device, short: "PRO 2 LIGHTSPEED: 96%" (+ charging / asleep).
 fn tip_of(d: &DeviceStatus) -> String {
     let level = d.level();
@@ -11339,19 +11264,6 @@ extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             }
             WM_SAME_NAME_PROMPT => {
                 on_same_name_prompt();
-                LRESULT(0)
-            }
-            WM_RESQUEEZE => {
-                // To rings for lack of room, or back: pops in like the menu's switch.
-                with_app(|a| {
-                    a.paint();
-                    let changed = std::mem::take(&mut *a.resqueezed.borrow_mut());
-                    for strip in changed {
-                        if IsWindowVisible(strip).as_bool() {
-                            a.start_pop(strip, false);
-                        }
-                    }
-                });
                 LRESULT(0)
             }
             WM_TIMER if wp.0 == TIMER_CARD => {
@@ -12203,23 +12115,6 @@ mod tests {
         assert!(canvas.px.iter().any(|p| (1..255).contains(&(p >> 24))));
         assert_eq!(canvas.px[6 * 13 + 6] >> 24, 255);
         assert!(canvas.px.iter().eq(canvas.px.iter().rev()));
-    }
-
-    #[test]
-    fn rings_are_tried_before_giving_up() {
-        let never = || panic!("not asked");
-        // Fits as chosen; otherwise only switch to rings if their measured width fits.
-        assert_eq!(squeeze_step(true, false, true, never), Some((false, true)));
-        assert_eq!(squeeze_step(true, false, false, || Some(true)), Some((true, true)));
-        assert_eq!(squeeze_step(true, false, false, || Some(false)), Some((false, false)));
-        assert_eq!(squeeze_step(true, false, false, || None), None);
-        // As rings: fits or not; back as chosen once that fits.
-        assert_eq!(squeeze_step(true, true, true, || Some(false)), Some((true, true)));
-        assert_eq!(squeeze_step(true, true, false, || Some(false)), Some((true, false)));
-        assert_eq!(squeeze_step(true, true, true, || Some(true)), Some((false, true)));
-        assert_eq!(squeeze_step(true, true, true, || None), Some((true, true)));
-        // Ring style already chosen: nothing narrower to try.
-        assert_eq!(squeeze_step(false, false, false, never), Some((false, false)));
     }
 
     #[test]
