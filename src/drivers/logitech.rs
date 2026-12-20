@@ -498,7 +498,7 @@ fn remember_bluetooth(container: String, key: &str, name: &str) {
 // 0x2202 EXTENDED_ADJUSTABLE_DPI (fn 1 = capabilities, fn 2 = list, fn 5 = read, fn 6 = write).
 
 /// Values offered as chips, as far as the mouse supports them (the one in use is always shown).
-const DPI_PRESETS: [u16; 5] = [400, 800, 1200, 1600, 3200];
+const DPI_PRESETS: [u16; 5] = [400, 800, 1200, 1400, 3200];
 
 #[derive(Clone)]
 struct DpiTarget {
@@ -836,12 +836,14 @@ mod tests {
         assert_eq!(parse_dpi_list(&[0xE0, 50, 0x03, 0x20]), Vec::<u16>::new()); // a step with nothing before it
         assert_eq!(parse_dpi_value(&[0, 0x03, 0x20, 0x04, 0x00]), Some(800));
         assert_eq!(parse_dpi_value(&[0, 0, 0, 0x04, 0x00]), Some(1024));
-        let chips = dpi_chips(&[400, 800, 1200, 1600], 1200);
-        assert_eq!((chips.active, chips.stages.iter().map(|s| s.1).collect::<Vec<_>>()), (2, vec![400, 800, 1200, 1600]));
-        let chips = dpi_chips(&[400, 800, 1200, 1600, 3200], 800);
-        assert_eq!((chips.active, chips.stages.iter().map(|s| s.1).collect::<Vec<_>>()), (1, vec![400, 800, 1200, 1600, 3200]));
-        let chips = dpi_chips(&[400, 800, 1200, 1600, 3200], 1200);
-        assert_eq!(chips.active, 2);
+        let chips = dpi_chips(&[400, 800, 1200, 1400], 1200);
+        assert_eq!((chips.active, chips.stages.iter().map(|s| s.1).collect::<Vec<_>>()), (2, vec![400, 800, 1200, 1400]));
+        let chips = dpi_chips(&[400, 800, 1200, 1400, 1600, 3200], 800);
+        assert_eq!((chips.active, chips.stages.iter().map(|s| s.1).collect::<Vec<_>>()), (1, vec![400, 800, 1200, 1400, 3200]));
+        let chips = dpi_chips(&[400, 800, 1200, 1400, 1600, 3200], 1400);
+        assert_eq!(chips.active, 3);
+        let chips = dpi_chips(&[400, 800, 1200, 1400, 1600, 3200], 1600);
+        assert_eq!(chips.active, 4);
     }
 
     #[test]
