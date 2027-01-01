@@ -110,7 +110,7 @@ fn whole(id: &str, text: &str) -> Result<(), String> {
 /// Puts the add-on behind `link` on the list. Only its addon.json is downloaded.
 pub fn add_link(link: &str) -> Result<String, String> {
     let base = raw_base(link)?;
-    let bytes = crate::update::http_get(&format!("{base}/addon.json")).map_err(|e| format!("addon.json could not be read from that link ({e})"))?;
+    let bytes = crate::net::http_get(&format!("{base}/addon.json")).map_err(|e| format!("addon.json could not be read from that link ({e})"))?;
     let text = String::from_utf8(bytes).map_err(|_| "addon.json is not text")?;
     files_of(&text)?;
     let name = field(&text, "name").unwrap_or_default();
@@ -208,7 +208,7 @@ fn digest(text: &str, files: &[(String, Vec<u8>)]) -> Option<String> {
         all.extend_from_slice(format!("\0{name}\0{}\0", bytes.len()).as_bytes());
         all.extend_from_slice(bytes);
     }
-    crate::update::sha256_hex(&all).ok()
+    crate::net::sha256_hex(&all).ok()
 }
 
 /// The names of the files that make up the add-on whose manifest is `text`.
@@ -248,12 +248,12 @@ pub fn changed_upstream() -> Vec<(String, String, String)> {
     for e in entries().into_iter().filter(|e| e.installed) {
         let Some(link) = e.link.as_deref() else { continue };
         let Ok(base) = raw_base(link) else { continue };
-        let Ok(bytes) = crate::update::http_get(&format!("{base}/addon.json")) else { continue };
+        let Ok(bytes) = crate::net::http_get(&format!("{base}/addon.json")) else { continue };
         let Ok(text) = String::from_utf8(bytes) else { continue };
         let Ok(names) = files_of(&text) else { continue };
         let mut files = Vec::new();
         for n in names {
-            match crate::update::http_get(&format!("{base}/{n}")) {
+            match crate::net::http_get(&format!("{base}/{n}")) {
                 Ok(b) => files.push((n, b)),
                 Err(_) => files.clear(),
             }
@@ -277,11 +277,11 @@ pub fn install(id: &str) -> Result<(), String> {
     match std::fs::read_to_string(folder.join("link.txt")) {
         Ok(link) => {
             let base = raw_base(&link)?;
-            let text = String::from_utf8(crate::update::http_get(&format!("{base}/addon.json"))?).map_err(|_| "addon.json is not text")?;
+            let text = String::from_utf8(crate::net::http_get(&format!("{base}/addon.json"))?).map_err(|_| "addon.json is not text")?;
             whole(id, &text)?;
             let mut got = Vec::new();
             for name in files_of(&text)? {
-                got.push((crate::update::http_get(&format!("{base}/{name}")).map_err(|e| format!("{name}: {e}"))?, name));
+                got.push((crate::net::http_get(&format!("{base}/{name}")).map_err(|e| format!("{name}: {e}"))?, name));
             }
             // Written only once all of it is here.
             for (bytes, name) in got {

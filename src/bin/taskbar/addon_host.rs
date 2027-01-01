@@ -259,17 +259,6 @@ pub(super) fn said_text(text: &str) -> String {
     text.split(" \u{b7} ").map(tr).collect::<Vec<_>>().join(" \u{b7} ")
 }
 
-/// Those that run in processes of their own have to be told the language.
-pub(super) fn tell_language() {
-    let code = batteryhub::i18n::current();
-    // The official ones inside BatteryHub took it when they were asked for their texts.
-    for id in addons::ids().iter().filter(|id| addons::isolated(id) || !addons::OFFICIAL.iter().any(|o| o.id == **id)) {
-        send_to(id, &format!("lang {code}"));
-    }
-    // "(add-on)" behind the names of the devices they read.
-    drawn::post(addon_devices::WM_DEVICES);
-}
-
 /// Whether the add-on is installed and switched on.
 pub(super) fn enabled(id: &str) -> bool {
     addons::ids().iter().any(|i| i == id) && addons::is_on(id)

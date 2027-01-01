@@ -61,7 +61,7 @@ pub fn installed(id: &str) -> bool {
 
 /// The checksum of the installed file of the official add-on `id`.
 pub fn checksum(id: &str) -> Option<String> {
-    crate::update::sha256_hex(&std::fs::read(program(id)).ok()?).ok()
+    crate::net::sha256_hex(&std::fs::read(program(id)).ok()?).ok()
 }
 
 /// Changes when the add-on's file does, or when the user adds one that is not BatteryHub's again: a
@@ -76,7 +76,7 @@ pub fn stamp(id: &str) -> u64 {
 /// update is loaded as the new file it is.
 pub fn loadable(id: &str) -> Option<PathBuf> {
     let bytes = std::fs::read(program(id)).ok()?;
-    let name = format!("run-{}.dll", &crate::update::sha256_hex(&bytes).ok()?[..16]);
+    let name = format!("run-{}.dll", &crate::net::sha256_hex(&bytes).ok()?[..16]);
     let folder = dir().join(id);
     for old in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
         let n = old.file_name().to_string_lossy().into_owned();
@@ -159,8 +159,8 @@ pub fn older(id: &str) -> Vec<(&'static str, &'static str)> {
 /// Downloads one of `older`: only the file this BatteryHub knows the checksum of.
 pub fn download_older(id: &str, (version, sha): (&str, &str)) -> Result<Vec<u8>, String> {
     let name = asset(id).ok_or("unknown add-on")?;
-    let data = crate::update::http_get(&format!("https://github.com/{}/raw/main/addons/dist/{version}/{name}", crate::update::REPO))?;
-    if !crate::update::sha256_hex(&data)?.eq_ignore_ascii_case(sha) {
+    let data = crate::net::http_get(&format!("https://github.com/{}/raw/main/addons/dist/{version}/{name}", crate::net::REPO))?;
+    if !crate::net::sha256_hex(&data)?.eq_ignore_ascii_case(sha) {
         return Err("checksum mismatch".into());
     }
     Ok(data)
@@ -183,7 +183,7 @@ fn older_versions_are_known_by_their_file() {
 /// built with this BatteryHub, the one in this version's signed release, or an older one (then its
 /// version is the answer).
 pub fn verify_file(id: &str, bytes: &[u8]) -> Result<Option<&'static str>, String> {
-    let have = crate::update::sha256_hex(bytes)?;
+    let have = crate::net::sha256_hex(bytes)?;
     crate::applog::info("add-ons", &format!("a file for {id} was offered, sha256 {}", &have[..16]));
     if official(id).and_then(|o| o.built_with).is_some_and(|h| h.eq_ignore_ascii_case(&have)) || release_sums().and_then(|s| expected(&s, id)).is_ok_and(|h| h == have) {
         return Ok(None);
@@ -208,10 +208,10 @@ fn another_file_is_not_an_official_add_on() {
 /// The checksums of this version's add-ons, signature checked like a setup's.
 fn release_sums() -> Result<String, String> {
     let base = source_url();
-    let sums = crate::update::http_get(&format!("{base}/SHA256SUMS.txt"))?;
-    if let Some(key) = crate::update::release_key() {
-        let sig = crate::update::http_get(&format!("{base}/SHA256SUMS.txt.sig"))?;
-        if !crate::update::decode_sig(&sig).is_some_and(|s| crate::update::verify_signature(&sums, &s, &key)) {
+    let sums = crate::net::http_get(&format!("{base}/SHA256SUMS.txt"))?;
+    if let Some(key) = crate::net::release_key() {
+        let sig = crate::net::http_get(&format!("{base}/SHA256SUMS.txt.sig"))?;
+        if !crate::net::decode_sig(&sig).is_some_and(|s| crate::net::verify_signature(&sums, &s, &key)) {
             return Err("the release signature does not match this program's release key".into());
         }
     }
@@ -221,7 +221,7 @@ fn release_sums() -> Result<String, String> {
 /// Add-ons live in the repository, not on the release page, in a folder per version. An update of
 /// one is a new file and new signed checksums in that folder.
 fn source_url() -> String {
-    format!("https://github.com/{}/raw/main/addons/dist/{}", crate::update::REPO, tag(crate::install::VERSION))
+    format!("https://github.com/{}/raw/main/addons/dist/{}", crate::net::REPO, tag(crate::install::VERSION))
 }
 
 /// The release's tag, as build-release.ps1 names it: 3.0.0 is v3.0, 3.0.1 is v3.0.1.
@@ -238,7 +238,7 @@ fn add_ons_come_from_the_tag_of_this_version() {
 
 fn expected(sums: &str, id: &str) -> Result<String, String> {
     let name = asset(id).ok_or("unknown add-on")?;
-    crate::update::expected_hash(sums, &name).ok_or_else(|| format!("{name} is not published for v{} yet", crate::install::VERSION))
+    crate::net::expected_hash(sums, &name).ok_or_else(|| format!("{name} is not published for v{} yet", crate::install::VERSION))
 }
 
 /// Downloads the official add-on `id`, checked against the release's signed checksums.
@@ -246,8 +246,8 @@ pub fn download(id: &str) -> Result<Vec<u8>, String> {
     let Some(name) = asset(id) else { return Ok(Vec::new()) };
     let got = (|| {
         let expected = expected(&release_sums()?, id)?;
-        let data = crate::update::http_get(&format!("{}/{name}", source_url()))?;
-        if crate::update::sha256_hex(&data)? != expected {
+        let data = crate::net::http_get(&format!("{}/{name}", source_url()))?;
+        if crate::net::sha256_hex(&data)? != expected {
             return Err("checksum mismatch".to_owned());
         }
         Ok(data)
@@ -267,7 +267,7 @@ pub fn check_updates() -> Result<Vec<(&'static str, bool)>, String> {
         if sums.is_none() {
             sums = Some(release_sums()?);
         }
-        let have = std::fs::read(program(o.id)).map_err(|e| e.to_string()).and_then(|b| crate::update::sha256_hex(&b))?;
+        let have = std::fs::read(program(o.id)).map_err(|e| e.to_string()).and_then(|b| crate::net::sha256_hex(&b))?;
         // The file this program was built with is no older than the published one.
         let own = o.built_with.is_some_and(|h| h.eq_ignore_ascii_case(&have));
         out.push((o.id, !own && expected(sums.as_deref().unwrap_or_default(), o.id)? != have));
@@ -680,7 +680,7 @@ pub fn uninstall(id: &str) -> bool {
 
 /// The guide for add-on authors, on GitHub.
 pub fn guide() -> String {
-    format!("https://github.com/{}/blob/main/docs/ADDONS.md", crate::update::REPO)
+    format!("https://github.com/{}/blob/main/docs/ADDONS.md", crate::net::REPO)
 }
 
 pub fn open(program: &str, what: &Path) {
@@ -734,8 +734,8 @@ mod tests {
             }
         }
         // Nor are their texts among BatteryHub's: beside the catalogue's, each add-on brings its own.
-        let texts = include_str!("../lang/en.txt").lines().filter(|l| !OFFICIAL.iter().any(|o| l.starts_with(o.description)) && !l.starts_with(switch));
-        found.extend(texts.flat_map(|l| theirs.iter().filter(|t| !t.starts_with('"') && l.to_lowercase().contains(t.as_str())).map(move |t| format!("lang/en.txt: {t}: {l}"))));
+        let texts = include_str!("../lang/zh-CN.txt").lines().filter(|l| !OFFICIAL.iter().any(|o| l.starts_with(o.description)) && !l.starts_with(switch));
+        found.extend(texts.flat_map(|l| theirs.iter().filter(|t| !t.starts_with('"') && l.to_lowercase().contains(t.as_str())).map(move |t| format!("lang/zh-CN.txt: {t}: {l}"))));
         assert!(found.is_empty(), "belongs in an add-on:\n{}", found.join("\n"));
     }
 

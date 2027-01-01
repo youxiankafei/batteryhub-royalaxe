@@ -218,24 +218,6 @@ impl Dash {
                     rows.card(0.0, top as f32, view_w as f32, row_h as f32, 7.0 * s, t.button, t.stroke);
                 }
                 let mut x = left + px(9.0);
-                if let Some(flags) = &choice.flags {
-                    let (fw, fh) = (px(21.0), px(14.0));
-                    let fy = top + (row_h - fh) / 2;
-                    match &flags[i] {
-                        Some(code) if crate::ui::flag_color(code, 0.5, 0.5).is_some() => {
-                            for yy in 0..fh {
-                                for xx in 0..fw {
-                                    if let Some(c) = crate::ui::flag_color(code, (xx as f32 + 0.5) / fw as f32, (yy as f32 + 0.5) / fh as f32) {
-                                        rows.fill(x + xx, fy + yy, 1, 1, COLORREF((c & 0xFF) << 16 | c & 0xFF00 | c >> 16));
-                                    }
-                                }
-                            }
-                        }
-                        // Windows' language, and languages people made themselves.
-                        _ => rows.text("\u{E774}", icons, t.dim, rect(x, top, fw, row_h), DT_CENTER | DT_VCENTER | DT_SINGLELINE),
-                    }
-                    x += fw + px(9.0);
-                }
                 if let Some(sample) = sample {
                     let (cx, cy) = (x as f32 + 5.5 * s, top as f32 + row_h as f32 / 2.0);
                     rows.circle(cx, cy, 6.5 * s, gui::mix(t.panel, t.text, 0.17), 1.0);

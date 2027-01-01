@@ -20,6 +20,7 @@ pub mod idle_pads;
 pub mod history;
 pub mod i18n;
 pub mod install;
+pub mod legacy_cleanup;
 pub mod listen;
 pub mod quiet;
 pub mod palettes;
@@ -33,7 +34,7 @@ mod test_registry;
 pub mod tray_probe;
 pub mod ui;
 pub mod window_results;
-pub mod update;
+pub mod net;
 pub mod util;
 
 pub use device::{DeviceKind, DeviceStatus, poll_all_devices};

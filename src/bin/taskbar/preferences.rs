@@ -129,8 +129,6 @@ fn toggle(id: usize) -> bool {
             | ID_PS_BLUETOOTH
             | ID_SOUND_TOGGLE
             | ID_AUTOSTART
-            | ID_AUTO_UPDATE
-            | ID_SILENT_UPDATE
             | ID_HIDE_SIGN
             | ID_SMALL_SIGN
             | ID_TRY_UNKNOWN
@@ -151,9 +149,9 @@ fn radio(id: usize) -> bool {
     if let Some((_, a)) = settings::decode_menu_id(id) {
         return matches!(a, D::CardDismiss(_) | D::CardOpen(_) | D::CardDelay(_) | D::Threshold(_) | D::IconColor(_) | D::CustomColor | D::Buds(_) | D::CardBgDim(_) | D::KeepHistory(_));
     }
-    matches!(id, ID_SIDE_RIGHT | ID_SIDE_LEFT | ID_SIDE_BEFORE | ID_SIDE_ICONS | ID_LANG_AUTO |
+    matches!(id, ID_SIDE_RIGHT | ID_SIDE_LEFT | ID_SIDE_BEFORE | ID_SIDE_ICONS |
         ID_MONITOR_ALL..=ID_MONITOR_GONE |
-        ID_POSITION_FIRST..=ID_POSITION_CUSTOM | ID_HEIGHT_FIRST..=ID_HEIGHT_CUSTOM | ID_LANG_FIRST..=ID_LANG_LAST)
+        ID_POSITION_FIRST..=ID_POSITION_CUSTOM | ID_HEIGHT_FIRST..=ID_HEIGHT_CUSTOM)
         || (ID_TEXT_SIZE_FIRST..ID_TEXT_SIZE_FIRST + TEXT_SIZES.len()).contains(&id)
         || ID_HOVER_DELAY.contains(&id)
         || (ID_INTERVAL_BASE..ID_INTERVAL_BASE + INTERVALS.len()).contains(&id)
@@ -195,19 +193,17 @@ fn read(menu: HMENU, icons: &ui::MenuIcons) -> Vec<Item> {
     rows
 }
 
-/// Which BatteryHub this is, its updates and its pages.
+/// Which BatteryHub this is and its pages.
 fn about() -> Item {
-    let busy = UPDATE_BUSY.load(std::sync::atomic::Ordering::Relaxed);
     let rows = [
         (0, trf("Version {version}", &[("version", &batteryhub::install::build_text())]), ui::glyph::INFO),
-        (ID_CHECK_UPDATES, tr(if busy { "Checking for updates..." } else { "Check for updates..." }), ui::glyph::DOWNLOAD),
         (ID_HELP_GITHUB, tr("Go to the GitHub page"), '\u{E943}'),
         (ID_SITE, tr("Go to the BatteryHub website"), '\u{E774}'),
         (ID_SITE_DEVICES, tr("See the list of devices"), '\u{E8FD}'),
     ];
     let row = |(command, title, glyph)| {
         let mut item = Item::new(Kind::Action, title, vec![]);
-        (item.command, item.glyph, item.disabled) = (command, Some(glyph), command == ID_CHECK_UPDATES && busy);
+        (item.command, item.glyph) = (command, Some(glyph));
         item
     };
     group(tr("About BatteryHub"), rows.into_iter().map(row).collect())
@@ -359,13 +355,6 @@ pub(super) fn model(menu: HMENU, icons: &ui::MenuIcons, entries: &MenuEntries, d
     }
     let reads = take(&mut system, &[ID_INTERVAL_BASE, ID_KEEP_LEVEL_BASE, ID_ON_CHANGE, ID_PAUSE_IN_GAMES, ID_MOUSE_DPI, ID_PS_BLUETOOTH]);
     let sound = take(&mut system, &[ID_SOUND_TOGGLE]).pop().map(|r| r.children).unwrap_or_default();
-    let mut more = vec![];
-    for row in &mut system {
-        if has(row, ID_LANG_AUTO) {
-            split_options(row, &mut more);
-        }
-    }
-    system.extend(more);
     let turned_off = batteryhub::device::turned_off();
     let mut my_devices = vec![group(tr("Devices"), per_device)];
     if !turned_off.is_empty() {
@@ -385,7 +374,7 @@ pub(super) fn model(menu: HMENU, icons: &ui::MenuIcons, entries: &MenuEntries, d
     );
     // Never apply a command by an old index to a different device or display.
     let keys: Vec<_> = devices.iter().chain(off).map(|d| &d.key).collect();
-    let context = format!("{:?}:{keys:?}:{:?}:{:?}:{:?}:{turned_off:?}", entries.target, entries.others, entries.languages, batteryhub::addons::ids());
+    let context = format!("{:?}:{keys:?}:{:?}:{:?}:{turned_off:?}", entries.target, entries.others, batteryhub::addons::ids());
     model.bind(batteryhub::util::fnv1a(&context));
     model
 }
@@ -397,7 +386,7 @@ mod tests {
     #[test]
     fn what_is_on_or_off_is_a_switch() {
         assert!([ID_WIDGET_ANIMATIONS, ID_FREE_WITH_CTRL, ID_FLOAT_FULLSCREEN, ID_RING].into_iter().all(toggle));
-        assert!(![ID_BACKGROUND_FPS, ID_CHECK_UPDATES].into_iter().any(toggle));
+        assert!(![ID_BACKGROUND_FPS].into_iter().any(toggle));
     }
 
     /// The styles once had the numbers of "Notify when fully charged" and "Disconnect idle controllers",
@@ -421,9 +410,7 @@ mod tests {
             ID_INTERVAL_BASE..ID_INTERVAL_BASE + INTERVALS.len(),
             ID_POSITION_FIRST..ID_POSITION_CUSTOM + 1,
             ID_HEIGHT_FIRST..ID_HEIGHT_CUSTOM + 1,
-            ID_LANG_FIRST..ID_LANG_LAST + 1,
             ID_MONITOR_ALL..ID_MONITOR_GONE + 1,
-            ID_HELP_RELEASE_FIRST..ID_HELP_RELEASE_FIRST + HELP_RELEASES,
             float::GROUP_IDS..float::GROUP_IDS_END,
         ];
         all.extend(
@@ -492,7 +479,6 @@ mod tests {
                 AppendMenuW(widget, MF_STRING | if id == ID_RING { MF_CHECKED } else { MF_ENABLED }, id, w!("Control")).unwrap();
             }
             AppendMenuW(system, MF_STRING, ID_AUTOSTART, w!("Start")).unwrap();
-            AppendMenuW(system, MF_STRING | MF_GRAYED, ID_SILENT_UPDATE, w!("Silent")).unwrap();
             settings::append_taskbar_delay(widget, ID_HOVER_DELAY.start, key, &mut icons);
             settings::append_device_profiles(system, key, &mut icons);
             AppendMenuW(menu, MF_POPUP, widget.0 as usize, w!("Widget")).unwrap();
@@ -504,7 +490,6 @@ mod tests {
                 offset: 0,
                 offset_y: 0,
                 others: vec![],
-                languages: vec![],
                 default_previews,
             };
             let view = model(menu, &icons, &entries, &list, &[]);
@@ -534,8 +519,7 @@ mod tests {
             let ring = current.iter().find(|r| r.command == ID_RING).unwrap();
             assert!(ring.checked && ring.kind == Kind::Toggle);
             assert_eq!(view.resolve(ring.token), Some(ID_RING));
-            let silent = view.children[4].children[3].children.iter().find(|r| r.command == ID_SILENT_UPDATE).unwrap();
-            assert!(silent.disabled && silent.token == 0);
+            assert!(view.children[4].children[3].children.is_empty());
             DeleteMenu(menu, 2, MF_BYPOSITION).unwrap();
             DeleteMenu(menu, 1, MF_BYPOSITION).unwrap();
             quick_actions(menu, &mut icons);

@@ -563,7 +563,7 @@ pub fn install_file(path: &std::path::Path, data: &[u8], log: &Log, progress: &d
     let dir = path.parent().ok_or("no folder")?;
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     let tmp = dir.join(format!(".{name}.{}.new", std::process::id()));
-    let expected = crate::update::sha256_hex(data)?;
+    let expected = crate::net::sha256_hex(data)?;
     log.info(format!("Writing {} ({}) via {}", path.display(), fmt_bytes(data.len() as u64), tmp.display()));
     log.detail(format!("SHA-256 {expected}"));
     let result = (|| -> Result<(), String> {
@@ -576,7 +576,7 @@ pub fn install_file(path: &std::path::Path, data: &[u8], log: &Log, progress: &d
         f.sync_all().map_err(|e| format!("cannot flush to disk: {e}"))?;
         drop(f);
         let back = std::fs::read(&tmp).map_err(|e| format!("cannot read back: {e}"))?;
-        let got = crate::update::sha256_hex(&back)?;
+        let got = crate::net::sha256_hex(&back)?;
         if back.len() != data.len() || got != expected {
             return Err(format!("the written file is not complete or not correct (SHA-256 {got})"));
         }

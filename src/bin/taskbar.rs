@@ -76,11 +76,6 @@ use windows::core::w;
 const WM_POLL_DONE: u32 = WM_APP + 2;
 const WM_TRAY: u32 = WM_APP + 3;
 const WM_QUICK_DONE: u32 = WM_APP + 4;
-const WM_UPDATE_CHECKED: u32 = WM_APP + 5;
-const WM_UPDATE_DOWNLOADED: u32 = WM_APP + 6;
-/// The automatic check's own process ended: its exit code (see update_check_code).
-const WM_AUTO_CHECKED: u32 = WM_APP + 11;
-const WM_SHOW_UPDATED: u32 = WM_APP + 7;
 /// tray_probe found where a secondary taskbar's notification area begins.
 const WM_TRAY_PROBED: u32 = WM_APP + 8;
 /// A pair of same-named connections was found: ask once whether to join them.
@@ -88,13 +83,9 @@ const WM_SAME_NAME_PROMPT: u32 = WM_APP + 10;
 
 /// How often a popup widget is drawn again in case Windows lost its image.
 const REDRAW_EVERY: std::time::Duration = std::time::Duration::from_millis(2_900);
-/// A widget drawn as rings for lack of room stays so at least this long.
-const REGROW_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Opens the menu a notification-area icon asked for (see WM_TRAY).
 const WM_TRAY_MENU: u32 = WM_APP + 32;
-/// A widget changed between its own style and rings for lack of room: draw it again.
-const WM_RESQUEEZE: u32 = WM_APP + 31;
 /// Another window came to the front: copies over a full-screen window step aside at once.
 const WM_FOREGROUND: u32 = WM_APP + 20;
 /// A background write of the history finished (wparam: 1 = written).
@@ -128,9 +119,6 @@ const TIMER_PLACE: usize = 2;
 const TIMER_DEVCHANGE: usize = 3;
 const TIMER_BTWATCH: usize = 4;
 const TIMER_QUICK: usize = 5;
-const TIMER_AUTO_UPDATE: usize = 6;
-/// "Update finished" message shortly after the first start of an updated version.
-const TIMER_UPDATED: usize = 7;
 /// Frames of the hover card's fade / slide (~60 per second while it runs).
 const TIMER_CARD: usize = 20;
 /// Removes the low-battery notification's temporary icon.
@@ -353,11 +341,6 @@ const CARD_AWAY_MS: u128 = 300;
 const CARD_CROSS_MS: f32 = 130.0;
 /// Strongest blur of the card's content during its animations (px at 100 % scaling).
 const BLUR_MAX: f32 = 6.0;
-/// Automatic update check this long after start-up; when the network is not up yet (e.g. right
-/// at sign-in) it is tried again every AUTO_UPDATE_RETRY_MS, at most AUTO_UPDATE_RETRIES times.
-const AUTO_UPDATE_DELAY_MS: u32 = 2_000;
-const AUTO_UPDATE_RETRY_MS: u32 = 15_000;
-const AUTO_UPDATE_RETRIES: u32 = 8;
 /// The right-click menu is open or being built: the strip shows no hover card, and — more
 /// importantly — must not pop out, hide or move while it owns the menu. A transient "no room"
 /// answer used to hide the owner, which dismissed the menu and left the widget seemingly dead
@@ -403,7 +386,6 @@ impl Drop for MenuGuard {
     }
 }
 
-static AUTO_UPDATE_TRIES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 /// How often receivers whose device is off or asleep are checked again.
 const QUICK_MS: u32 = 10_000;
 const DPI_PANEL_MS: u32 = 1_000;
@@ -419,7 +401,7 @@ const CROWDED_CONFIRM_TICKS: u32 = 3;
 /// indicators come and go for several seconds, which must not switch modes and back (#609).
 const CROWDED_ENTER_TICKS: u32 = 15;
 /// A shown widget without room stays that long (following the notification area) before it hides.
-const NO_ROOM_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+const NO_ROOM_GRACE: std::time::Duration = std::time::Duration::from_secs(0);
 /// Seconds without room before a notification says so: Windows' own indicators (microphone,
 /// location) take the space for a short while.
 const ROOM_SAID_TICKS: u32 = 30;
@@ -441,17 +423,13 @@ const ID_ADDON_SETTINGS: usize = 29_950;
 const ID_REFRESH_DEVICES: usize = 2;
 const ID_REFRESH_LEVELS: usize = 3;
 const ID_REFRESH_WIDGETS: usize = 23;
-const ID_CHECK_UPDATES: usize = 4;
 const ID_REQUEST: usize = 5;
 const ID_FEEDBACK: usize = 21;
 const ID_HIDE_SIGN: usize = 22;
 const ID_SMALL_SIGN: usize = 24;
 const ID_AUTOSTART: usize = 6;
-const ID_AUTO_UPDATE: usize = 7;
 const ID_BACKGROUND: usize = 8;
-const ID_SILENT_UPDATE: usize = 9;
 const ID_ICONS_MODE: usize = 10;
-const ID_VERSIONS: usize = 11;
 const ID_DASHBOARD: usize = 12;
 const ID_PREFERENCES: usize = 19;
 const ID_COMPACT: usize = 13;
@@ -565,10 +543,8 @@ const SIDE_LEFT: u32 = 1;
 const SIDE_ICONS: u32 = 2;
 const SIDE_BEFORE: u32 = 3;
 const SIDE_FREE: u32 = 4;
-/// "Help": the GitHub page and ID_HELP_RELEASE_FIRST + i for the latest releases.
+/// "Help": the GitHub page.
 const ID_HELP_GITHUB: usize = 200;
-const ID_HELP_RELEASE_FIRST: usize = 201;
-const HELP_RELEASES: usize = 5;
 const ID_HELP_DISCORD: usize = 207;
 /// The project's Discord server (a permanent invite).
 const DISCORD_URL: &str = "https://discord.gg/aVp2E7a9tb";
@@ -593,16 +569,10 @@ const ID_HEIGHT_UP: usize = 116;
 const ID_HEIGHT_DOWN: usize = 117;
 const HEIGHT_MAX: i32 = 40;
 const HEIGHT_OFFSETS: [i32; 7] = [-15, -10, -5, 0, 5, 10, 15];
-/// "Language": Windows' language, create a new one, open the folder, or ID_LANG_FIRST + i.
-const ID_LANG_AUTO: usize = 120;
 /// The "Modify DPI" item of a DPI chip's right-click menu.
 const ID_DPI_EDIT: usize = 119;
-const ID_LANG_NEW: usize = 121;
-const ID_LANG_FOLDER: usize = 122;
-const ID_LANG_FIRST: usize = 130;
-const ID_LANG_LAST: usize = 199;
 const _: () = assert!(
-    ID_POSITION_RIGHT < ID_HEIGHT_FIRST && ID_HEIGHT_DOWN < ID_DPI_EDIT && ID_DPI_EDIT < ID_LANG_AUTO && ID_HEIGHT_CUSTOM < ID_LANG_AUTO && ID_LANG_LAST < settings::MENU_BASE,
+    ID_POSITION_RIGHT < ID_HEIGHT_FIRST && ID_HEIGHT_DOWN < ID_DPI_EDIT && ID_HEIGHT_CUSTOM < settings::MENU_BASE && ID_DPI_EDIT < settings::MENU_BASE,
     "menu ids overlap"
 );
 
@@ -1065,8 +1035,6 @@ struct App {
     pool_hidden: Rc<HashSet<String>>,
     app_icon: Option<HICON>,
     compact: bool,
-    /// Version the setup just updated from (shown once in "Update finished").
-    updated_from: Option<String>,
     /// Names chosen with "Rename device" (device key -> name).
     names: std::collections::HashMap<String, String>,
     /// Connections joined into one device (#644): secondary key -> key that keeps the readings.
@@ -1079,11 +1047,6 @@ struct App {
     level_frame: bool,
     /// When each popup widget was last drawn again just in case (see place_widget).
     redrawn: HashMap<isize, Instant>,
-    /// Widgets drawn in the ring style (narrower) because their own style has no room, each with
-    /// the moment it became so.
-    squeezed: RefCell<HashMap<isize, Instant>>,
-    /// Widgets that just changed between the two: they pop in once drawn (WM_RESQUEEZE).
-    resqueezed: RefCell<Vec<HWND>>,
     /// Sensor widgets whose place had no room: they stand by the clock instead of vanishing, until
     /// their place is changed.
     /// Widgets with no room where they were put, and how far they have fallen: 1 by the clock, 2 on
@@ -1093,8 +1056,6 @@ struct App {
     icons_then: HashMap<isize, Vec<(i32, i32)>>,
     /// The widgets shown as notification-area icons now.
     sensor_tray: RefCell<HashSet<isize>>,
-    /// Width a squeezed widget would have in the style the user chose.
-    full_w: HashMap<isize, i32>,
     /// (strip's screen x, tries) to have a segmented taskbar take the strip in (#850).
     segment_tries: (i32, u32),
     /// The notification area's left edge and when it was last there (`hold_tray_edge`).
@@ -1158,7 +1119,6 @@ struct DevLook {
 #[derive(Default)]
 struct View {
     items: Vec<Item>,
-    ring_width: Option<i32>,
     /// The last render (premultiplied), and the same on the hover plate.
     px: Vec<u32>,
     lit: Vec<u32>,
@@ -3582,7 +3542,6 @@ impl App {
                 self.start_pop(strip, true);
                 self.sensor_kinds.remove(&key);
                 self.device_strips.remove(&key);
-                self.squeezed.borrow_mut().remove(&key);
                 self.room_again();
             } else {
                 self.drop_sensor_strip(strip);
@@ -3771,7 +3730,6 @@ impl App {
         self.strip_keys.get_mut().2.clear();
         self.sensor_kinds.remove(&(strip.0 as isize));
         self.device_strips.remove(&(strip.0 as isize));
-        self.squeezed.borrow_mut().remove(&(strip.0 as isize));
         self.room_again();
         if is_our_strip(strip) {
             unsafe {
@@ -4414,21 +4372,7 @@ impl App {
     /// window (the device held by the mouse is drawn there only).
     fn render(&mut self, v: &mut View, items: Vec<Item>, t: Target, strip: HWND) {
         let drag_here = self.drag.is_some() && strip == self.drag_on;
-        let key = strip.0 as isize;
         let (own_ring, own_ring_percent, own_ring_values, own_show_bar) = (self.ring, self.ring_percent, self.ring_values, self.show_bar);
-        let known = self.level_frame && self.full_w.contains_key(&key) && self.levels_changing();
-        if !(own_ring && !own_ring_percent && !own_ring_values && !own_show_bar) && !t.vertical && self.squeezed.borrow().contains_key(&key) {
-            // How wide it would be as chosen (it goes back to that as soon as that fits).
-            if !known {
-                let pieces = self.pieces(&items, t.s, false);
-                let full = self.render_row(None, &pieces, &items, t.extent, t.s, t.shift_y, false, self.row_padding(strip));
-                self.full_w.insert(key, full);
-            }
-            self.ring = true;
-            self.ring_percent = false;
-            self.ring_values = false;
-            self.show_bar = false;
-        }
         let pieces = self.pieces(&items, t.s, t.vertical);
         if t.vertical {
             let w = t.extent.clamp((32.0 * t.s).round() as i32, (160.0 * t.s).round() as i32);
@@ -4444,26 +4388,6 @@ impl App {
         v.vertical = t.vertical;
         v.lit = if strip == self.hovered { lit_pixels(v, self.hover_item, self.light) } else { Vec::new() };
         v.items = items;
-        v.ring_width = None;
-    }
-
-    /// Measure the rings for this frame before deciding whether to display them.
-    fn ring_width(&mut self, strip: HWND, bar: HWND, look: Look) -> Option<i32> {
-        let view = self.view_mut(strip)?;
-        if view.ring_width.is_some() {
-            return view.ring_width;
-        }
-        let items = std::mem::take(&mut view.items);
-        let t = self.bar_target(bar);
-        let rings = Look { ring: true, ring_percent: false, ring_values: false, show_bar: false, ..look };
-        let width = self.with_look(&rings, |a| {
-            let pieces = a.pieces(&items, t.s, false);
-            a.render_row(None, &pieces, &items, t.extent, t.s, t.shift_y, false, a.row_padding(strip))
-        });
-        let view = self.view_mut(strip)?;
-        view.items = items;
-        view.ring_width = Some(width);
-        Some(width)
     }
 
     /// Space at both ends of a horizontal strip.
@@ -4488,61 +4412,10 @@ impl App {
         batteryhub::tray_probe::room(bar, br, x0.x, x0.x + w, self.main, WM_TRAY_PROBED, age, shown)
     }
 
-    /// Whether the widget in `strip` fits in the user's style or as rings.
-    #[allow(clippy::too_many_arguments)]
-    fn room_or_squeeze(&mut self, strip: HWND, bar: HWND, br: RECT, left: i32, top: i32, w: i32, right: i32, s: f32, lay: &Layout) -> Option<bool> {
-        let key = strip.0 as isize;
-        let squeezed = self.squeezed.borrow().contains_key(&key);
+    /// Whether the widget in `strip` has room at this place in the user's style.
+    fn fits(&self, strip: HWND, bar: HWND, br: RECT, left: i32, top: i32, w: i32, right: i32, lay: &Layout) -> Option<bool> {
         let shown = unsafe { IsWindowVisible(strip).as_bool() };
-        let fits = self.fits_at(bar, br, left, top, w, right, lay, shown)?;
-        let lk = self.look_for_bar(bar);
-        let can_squeeze = !(lk.ring && !lk.ring_percent && !lk.ring_values && !lk.show_bar);
-        // An add-on's or a device's widget looks for another place first, as wide as it is; only
-        // with room nowhere it becomes rings, and as those it looks again from its own place on.
-        if self.is_sensor(strip) && !fits && !squeezed {
-            if !can_squeeze || self.fell_right.borrow().get(&key).copied().unwrap_or(0) < self.last_fall(strip) {
-                return Some(false);
-            }
-            dbg_log(&format!("widget {key:X}: drawn as rings for lack of room: true"));
-            self.squeezed.borrow_mut().insert(key, Instant::now());
-            self.resqueezed.borrow_mut().push(strip);
-            unsafe {
-                let _ = PostMessageW(Some(self.main), WM_RESQUEEZE, WPARAM(0), LPARAM(0));
-            }
-        }
-        // Not drawn as rings yet: its width still is the old one.
-        if self.is_sensor(strip) && self.resqueezed.borrow().contains(&strip) {
-            return None;
-        }
-        let (now, room) = squeeze_step(can_squeeze, squeezed, fits, || {
-            if !squeezed {
-                let width = self.ring_width(strip, bar, lk)?;
-                let left = self.spot_left(strip, bar, br, right, width, s, lay)?;
-                return self.fits_at(bar, br, left, top, width, right, lay, shown);
-            }
-            // Should "fits as rings" and "fits as chosen" ever disagree, it changes at most once in
-            // REGROW_AFTER instead of redrawing itself in a loop.
-            if self.squeezed.borrow().get(&key).is_some_and(|since| since.elapsed() < REGROW_AFTER) {
-                return Some(false);
-            }
-            let &full = self.full_w.get(&key)?;
-            // `shown` false: only a real answer lets it grow again.
-            let left = self.spot_left(strip, bar, br, right, full, s, lay)?;
-            self.fits_at(bar, br, left, top, full, right, lay, false)
-        })?;
-        if now != squeezed {
-            dbg_log(&format!("widget {key:X}: drawn as rings for lack of room: {now}"));
-            if now {
-                self.squeezed.borrow_mut().insert(key, Instant::now());
-            } else {
-                self.squeezed.borrow_mut().remove(&key);
-            }
-            self.resqueezed.borrow_mut().push(strip);
-            unsafe {
-                let _ = PostMessageW(Some(self.main), WM_RESQUEEZE, WPARAM(0), LPARAM(0));
-            }
-        }
-        Some(room)
+        self.fits_at(bar, br, left, top, w, right, lay, shown)
     }
 
     /// The last place a widget without room is tried at: by the clock (1), left, by the icons, and
@@ -5911,7 +5784,7 @@ impl App {
             rows_closed(&there, near, &wants, settle_as(&plan, &wants, &blocks, end, snap), end)
         } else {
             // Which gap each goes to does not change with a digit more or less.
-            let plan: Vec<(i32, i32)> = free.iter().map(|f| (f.1, if self.squeezed.borrow().contains_key(&(f.0.0 as isize)) { f.2 } else { widest(f.0, f.2) })).collect();
+            let plan: Vec<(i32, i32)> = free.iter().map(|f| (f.1, widest(f.0, f.2))).collect();
             settle_as(&plan, &there, &blocks, end, snap)
         };
         dragged.extend(free.iter().zip(spots).map(|(f, x)| (f.0, x, f.2)));
@@ -6916,8 +6789,8 @@ impl App {
                     let _ = MoveWindow(worker, child_x(bar, tl.x, left - tl.x), tl.y, left - tl.x, wr.bottom - wr.top, true);
                 }
             }
-            // Not enough room beside this taskbar's task buttons: rings, else hidden (see tick).
-            let Some(room) = self.room_or_squeeze(strip, bar, br, left, top, size.cx, right, s, &lay) else {
+            // Not enough room beside this taskbar's task buttons: hidden here (see tick).
+            let Some(room) = self.fits(strip, bar, br, left, top, size.cx, right, &lay) else {
                 // The icons are being read anew (a tray icon came): it goes along with the widgets
                 // beside it, which would move onto it, unless something is known to be there.
                 if IsWindowVisible(strip).as_bool() && batteryhub::tray_probe::has_room(&self.icon_spans(bar, br), left, left + size.cx) {
@@ -7332,7 +7205,7 @@ impl App {
             let room = if dock.is_some() {
                 Some(true)
             } else {
-                self.room_or_squeeze(self.strip, self.taskbar, bar, left, top, self.mv.size.cx, right, self.scale(), &lay)
+                self.fits(self.strip, self.taskbar, bar, left, top, self.mv.size.cx, right, &lay)
             };
             let Some(room) = room else {
                 // Along with the widgets beside it, as in place_mirror.
@@ -9182,11 +9055,20 @@ impl App {
         self.merge(fresh);
     }
 
+    /// A device that can read no level while connected: RAPOO's live listener, MCHOSE X9's
+    /// receiver cache, and a Logitech device on the charger before any off-charger reading (its
+    /// held level lives in RAM only, so an app restart loses it). Their shown level falls back to
+    /// the last one recorded.
+    fn keeps_last_level(s: &DeviceStatus) -> bool {
+        s.key.starts_with("logi:")
+            || s.hw.is_some_and(|(v, p)| batteryhub::drivers::rapoo::is_live_listener(v, p) || batteryhub::drivers::mchose_x9::shows_saved_level(v, p))
+    }
+
     /// Adds / updates the devices of a read; devices reporting "off" are removed and their
     /// receiver is remembered for quick checks.
     fn merge(&mut self, mut fresh: Vec<DeviceStatus>) {
         for s in &mut fresh {
-            if s.connected && s.percent < 0 && s.hw.is_some_and(|(v, p)| batteryhub::drivers::rapoo::is_live_listener(v, p) || batteryhub::drivers::mchose_x9::shows_saved_level(v, p)) {
+            if s.connected && s.percent < 0 && Self::keeps_last_level(s) {
                 if let Some(prev) = self.devices.get(&s.key).map(|t| &t.status).filter(|prev| prev.percent >= 0) {
                     s.percent = prev.percent;
                     s.charging = prev.charging;
@@ -10526,11 +10408,11 @@ impl App {
         self.dock = batteryhub::util::reg_get_dword(SETTINGS_KEY, "WidgetDock").unwrap_or(0);
         self.mirroring = batteryhub::util::reg_get_dword(SETTINGS_KEY, "MirrorWidgets").is_none_or(|v| v != 0);
         self.lock_order = batteryhub::util::reg_get_dword(SETTINGS_KEY, "LockDeviceOrder").unwrap_or(0) != 0;
-        self.charge_anim = batteryhub::util::reg_get_dword(SETTINGS_KEY, "ChargingAnimation").unwrap_or(0) != 0;
+        self.charge_anim = batteryhub::util::reg_get_dword(SETTINGS_KEY, "ChargingAnimation").unwrap_or(1) != 0;
         self.grey_card = batteryhub::util::reg_get_dword(SETTINGS_KEY, "GreyCard").unwrap_or(0) != 0;
         self.captions_off = batteryhub::util::reg_get_dword(SETTINGS_KEY, "HideCaptions").unwrap_or(0) != 0;
-        self.level_colors = batteryhub::util::reg_get_dword(SETTINGS_KEY, "LevelColors").unwrap_or(0) != 0;
-        self.ring = batteryhub::util::reg_get_dword(SETTINGS_KEY, "WidgetStyle").unwrap_or(0) == 1;
+        self.level_colors = batteryhub::util::reg_get_dword(SETTINGS_KEY, "LevelColors").unwrap_or(1) != 0;
+        self.ring = batteryhub::util::reg_get_dword(SETTINGS_KEY, "WidgetStyle").unwrap_or(1) == 1;
         self.percent_off = batteryhub::util::reg_get_dword(SETTINGS_KEY, "HidePercent").unwrap_or(0) != 0;
         self.ring_percent = batteryhub::util::reg_get_dword(SETTINGS_KEY, "RingPercent").unwrap_or(0) != 0;
         self.show_bar = batteryhub::util::reg_get_dword(SETTINGS_KEY, "ShowBar").unwrap_or(0) != 0;
@@ -10548,7 +10430,7 @@ impl App {
         self.small_sign = batteryhub::util::reg_get_dword(SETTINGS_KEY, "SmallSign").unwrap_or(0) != 0;
         self.connection_icons = batteryhub::util::reg_get_dword(SETTINGS_KEY, "ConnectionIcons").unwrap_or(0) != 0;
         self.voice_enabled = batteryhub::util::reg_get_dword(SETTINGS_KEY, "LowBatterySound").unwrap_or(0) != 0;
-        self.notify_full = batteryhub::util::reg_get_dword(SETTINGS_KEY, "NotifyFullCharge").unwrap_or(0) != 0;
+        self.notify_full = batteryhub::util::reg_get_dword(SETTINGS_KEY, "NotifyFullCharge").unwrap_or(1) != 0;
         batteryhub::idle_pads::set(idle_pad_minutes());
         self.keep_hours = keep_level_hours();
         settings::ORDER_LOCKED.store(self.lock_order, std::sync::atomic::Ordering::Relaxed);
@@ -10558,68 +10440,14 @@ impl App {
         self.split_home = batteryhub::util::reg_get_string(SETTINGS_KEY, "SplitHome").filter(|k| !k.is_empty());
         self.offset_y = batteryhub::util::reg_get_dword(SETTINGS_KEY, "TaskbarOffsetY").unwrap_or(0) as i32;
         self.background = batteryhub::util::reg_get_dword(SETTINGS_KEY, "WidgetBackground").unwrap_or(0) != 0;
-        self.icons_mode = batteryhub::util::reg_get_dword(SETTINGS_KEY, "NotificationIcons").unwrap_or(0) != 0;
+        self.icons_mode = batteryhub::util::reg_get_dword(SETTINGS_KEY, "NotificationIcons").unwrap_or(1) != 0;
         self.use_tray_space = batteryhub::util::reg_get_dword(SETTINGS_KEY, "WidgetInsideTray").unwrap_or(0) != 0;
         self.compact = batteryhub::util::reg_get_dword(SETTINGS_KEY, "CompactWidget").unwrap_or(0) != 0;
         self.choice = widget_choice();
     }
 }
 
-// ---- check for updates ---------------------------------------------------------------------
-
-/// A check or download is running (the menu item is greyed out meanwhile).
-static UPDATE_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-const UPDATE_TITLE: &str = n_("BatteryHub - Check for updates");
-
-/// The check (or the download) is over: open settings say "Check for updates..." again.
-fn update_done() {
-    UPDATE_BUSY.store(false, std::sync::atomic::Ordering::Relaxed);
-    batteryhub::dashboard::preferences::changed();
-}
-
-/// The running check was started automatically: only "a new update is available" is shown.
-static UPDATE_SILENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// The running download is a silent install: no message boxes, the setup runs without a window.
-static UPDATE_QUIET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-fn check_for_updates(main: HWND, silent: bool) {
-    if UPDATE_BUSY.swap(true, std::sync::atomic::Ordering::Relaxed) {
-        // Asked for by hand while the automatic one runs: its answer is shown.
-        if !silent {
-            UPDATE_SILENT.store(false, std::sync::atomic::Ordering::Relaxed);
-        }
-        return;
-    }
-    UPDATE_SILENT.store(silent, std::sync::atomic::Ordering::Relaxed);
-    batteryhub::window_results::spawn(main, WM_UPDATE_CHECKED, batteryhub::update::check);
-}
-
-fn retry_auto_update(main: HWND) {
-    if AUTO_UPDATE_TRIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < AUTO_UPDATE_RETRIES {
-        unsafe {
-            SetTimer(Some(main), TIMER_AUTO_UPDATE, AUTO_UPDATE_RETRY_MS, None);
-        }
-    }
-}
-
-/// The exit code of `--update-check`: 0 nothing newer, 2 a newer version, 1 no answer.
-fn update_check_code(check: &batteryhub::update::Check) -> i32 {
-    use batteryhub::update::Check;
-    match check {
-        Check::UpToDate { .. } => 0,
-        Check::Available(_) => 2,
-        Check::Failed(_) => 1,
-    }
-}
-
-/// The automatic check, asked by a process of its own: the network libraries load into this one only
-/// when there is a version to download.
-fn auto_check(main: HWND) {
-    batteryhub::window_results::spawn(main, WM_AUTO_CHECKED, || {
-        let exe = std::env::current_exe().ok()?;
-        std::process::Command::new(exe).arg("--update-check").status().ok()?.code()
-    });
-}
+// ---- helpers -------------------------------------------------------------------------------
 
 fn idle_pad_minutes() -> u32 {
     batteryhub::util::reg_get_dword(SETTINGS_KEY, "IdlePadMinutes").unwrap_or(0)
@@ -10628,97 +10456,10 @@ fn idle_pad_minutes() -> u32 {
 fn message(owner: HWND, text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     unsafe {
         let _ = SetForegroundWindow(owner);
-        MessageBoxW(Some(owner), &windows::core::HSTRING::from(text), &windows::core::HSTRING::from(tr(UPDATE_TITLE)), style | MB_SETFOREGROUND | MB_TOPMOST)
+        MessageBoxW(Some(owner), &windows::core::HSTRING::from(text), &windows::core::HSTRING::from("BatteryHub"), style | MB_SETFOREGROUND | MB_TOPMOST)
     }
 }
 
-fn on_update_checked(main: HWND, check: batteryhub::update::Check) {
-    use batteryhub::install::{label_of, version_label};
-    use batteryhub::update::Check;
-    let silent = UPDATE_SILENT.swap(false, std::sync::atomic::Ordering::Relaxed);
-    if silent && !matches!(check, Check::Available(_)) {
-        update_done();
-        if matches!(check, Check::Failed(_)) {
-            retry_auto_update(main);
-        }
-        return;
-    }
-    match check {
-        Check::UpToDate { latest } => {
-            update_done();
-            message(
-                main,
-                &trf(
-                    "No new updates.\n\nYou have the latest version ({current}).\nLatest release on GitHub: {latest}.",
-                    &[("current", &version_label()), ("latest", &label_of(&latest))],
-                ),
-                MB_OK | MB_ICONINFORMATION,
-            );
-        }
-        Check::Failed(e) => {
-            update_done();
-            message(
-                main,
-                &trf(
-                    "Could not check for updates:\n{error}\n\nNew versions are also on GitHub:\n{url}",
-                    &[("error", &e.to_string()), ("url", &format!("https://github.com/{}/releases", batteryhub::update::REPO))],
-                ),
-                MB_OK | MB_ICONWARNING,
-            );
-        }
-        // Automatic check with "Install updates silently": download and install, show nothing.
-        Check::Available(r) if silent && silent_install() => {
-            UPDATE_QUIET.store(true, std::sync::atomic::Ordering::Relaxed);
-            batteryhub::window_results::spawn(main, WM_UPDATE_DOWNLOADED, move || batteryhub::update::download(&r));
-        }
-        Check::Available(r) => {
-            let text = trf(
-                "A new update is available:\n\n        {current}  ->  {new}\n\nDo you want to update now?\n\nThe setup is downloaded from GitHub, checked against the release's SHA-256 checksum and started; it keeps your settings and autostart.",
-                &[("current", &version_label()), ("new", &label_of(&r.version))],
-            );
-            if message(main, &text, MB_YESNO | MB_ICONQUESTION) == IDYES {
-                batteryhub::window_results::spawn(main, WM_UPDATE_DOWNLOADED, move || batteryhub::update::download(&r));
-            } else {
-                update_done();
-            }
-        }
-    }
-}
-
-fn on_update_downloaded(main: HWND, result: Result<batteryhub::update::Verified, String>) {
-    update_done();
-    if UPDATE_QUIET.swap(false, std::sync::atomic::Ordering::Relaxed) {
-        // No console window and no "Update finished" box afterwards. A failed download or start
-        // is not shown either; the next start tries again.
-        if let Ok(setup) = result {
-            let _ = setup.start(&["/update", "/S", "/nonotify"], true);
-        }
-        return;
-    }
-    match result {
-        // The setup closes this program (and starts the new version) itself.
-        Ok(setup) => {
-            let path = setup.path().to_path_buf();
-            if let Err(e) = setup.start(&["/update"], false) {
-                message(
-                    main,
-                    &trf("Could not start the setup:\n{error}\n\n{path}", &[("error", &e.to_string()), ("path", &path.display().to_string())]),
-                    MB_OK | MB_ICONWARNING,
-                );
-            }
-        }
-        Err(e) => {
-            message(
-                main,
-                &trf("The update could not be downloaded:\n{error}", &[("error", &e.to_string())]),
-                MB_OK | MB_ICONWARNING,
-            );
-        }
-    }
-}
-
-/// "Install another version...": the setup kept next to the program opens on its version list
-/// (any release, also an older one; verified like an update).
 /// Opens an approved public page in the default browser.
 fn open_url(url: &str) {
     if !url.starts_with("https://github.com/") && ![DISCORD_URL, SUPPORT_URL, SITE_URL, DEVICES_URL].contains(&url) {
@@ -10726,71 +10467,6 @@ fn open_url(url: &str) {
     }
     unsafe {
         let _ = windows::Win32::UI::Shell::ShellExecuteW(None, w!("open"), &windows::core::HSTRING::from(url), None, None, SW_SHOWNORMAL);
-    }
-}
-
-/// The Help menu's list of releases in the settings: "version page" per line, newest first.
-const RELEASES_VALUE: &str = "RecentReleases";
-
-/// `--releases`: asks GitHub for the latest releases and stores them.
-fn fetch_releases() {
-    match batteryhub::update::list_releases() {
-        Ok(found) => {
-            let lines: Vec<String> =
-                found.into_iter().filter(|r| !r.prerelease).take(HELP_RELEASES).map(|r| format!("{} {}", r.version, r.page_url)).collect();
-            dbg_log(&format!("recent releases: {} loaded", lines.len()));
-            batteryhub::util::reg_set_string(SETTINGS_KEY, RELEASES_VALUE, &lines.join("\n"));
-        }
-        Err(e) => dbg_log(&format!("recent releases: {e}")),
-    }
-}
-
-/// The stored lines as (version, page); only pages of this repository's releases are taken.
-fn parse_releases(text: &str) -> Vec<(String, String)> {
-    let pages = format!("https://github.com/{}/releases/", batteryhub::update::REPO);
-    text.lines()
-        .filter_map(|line| line.split_once(' '))
-        .filter(|(_, page)| page.starts_with(&pages))
-        .map(|(version, page)| (version.to_string(), page.to_string()))
-        .collect()
-}
-
-/// The latest releases (version, page), newest first, for the Help menu: the stored list. It is
-/// refreshed at start and at most once an hour (when the menu opens) by a short-lived process, so
-/// the network libraries (about 1 MB of memory) are not loaded into this one for it.
-fn recent_releases() -> Vec<(String, String)> {
-    static ASKED: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
-    let list = parse_releases(&batteryhub::util::reg_get_string(SETTINGS_KEY, RELEASES_VALUE).unwrap_or_default());
-    let again = std::time::Duration::from_secs(if list.is_empty() { 60 } else { 3600 });
-    let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
-    if asked.is_none_or(|at| at.elapsed() > again) {
-        *asked = Some(Instant::now());
-        if let Ok(exe) = std::env::current_exe() {
-            let _ = std::process::Command::new(exe).arg("--releases").spawn();
-        }
-    }
-    list
-}
-
-fn open_version_list(main: HWND) {
-    let setup = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("BatteryHub-Setup.exe")));
-    match setup {
-        Some(s) if s.exists() => {
-            let _ = std::process::Command::new(s).arg("/versions").spawn();
-        }
-        _ => {
-            message(
-                main,
-                &format!(
-                    "The setup is not next to this program (it is kept there by an installation).
-
-All versions are on GitHub:
-https://github.com/{}/releases",
-                    batteryhub::update::REPO
-                ),
-                MB_OK | MB_ICONINFORMATION,
-            );
-        }
     }
 }
 
@@ -10904,26 +10580,6 @@ fn memory_in_use_is_not_handed_back_again_and_again() {
 }
 
 /// Battery refresh interval in minutes (menu choice, default 1 minute).
-/// The language chosen in the menu: a language code, or "" for Windows' language.
-fn language_choice() -> String {
-    batteryhub::util::reg_get_string(SETTINGS_KEY, "Language").unwrap_or_default()
-}
-
-/// Switches the language ("" = Windows' language), saves the choice and redraws.
-fn set_language(code: &str) {
-    if code.is_empty() {
-        batteryhub::util::reg_delete_value(SETTINGS_KEY, "Language");
-    } else {
-        batteryhub::util::reg_set_string(SETTINGS_KEY, "Language", code);
-    }
-    batteryhub::i18n::set_language(code);
-    addon_host::tell_language();
-    with_app(|a| {
-        a.hide_tip();
-        a.reload_names();
-    });
-}
-
 fn refresh_minutes() -> u32 {
     batteryhub::util::reg_get_dword(SETTINGS_KEY, "RefreshMinutes").filter(|m| INTERVALS.iter().any(|(v, _)| v == m)).unwrap_or(1)
 }
@@ -11153,16 +10809,6 @@ fn game_in_front() -> bool {
 /// `window` reaches every edge of `screen`.
 fn covers(window: RECT, screen: RECT) -> bool {
     window.left <= screen.left && window.top <= screen.top && window.right >= screen.right && window.bottom >= screen.bottom
-}
-
-/// Check for updates when BatteryHub starts (default off).
-fn auto_update() -> bool {
-    batteryhub::util::reg_get_dword(SETTINGS_KEY, "AutoCheckUpdates").unwrap_or(0) != 0
-}
-
-/// With the automatic check: install a new version in the background without asking (default off).
-fn silent_install() -> bool {
-    batteryhub::util::reg_get_dword(SETTINGS_KEY, "SilentUpdates").unwrap_or(0) != 0
 }
 
 /// How long the notification area must stay narrower before the strip moves back to the right.
@@ -11623,27 +11269,6 @@ fn free_notice() {
     }
 }
 
-/// Once after a new installation, after the notice that BatteryHub is free: whether new versions
-/// install themselves. Yes turns on the automatic check and the silent install (the same two
-/// options as in the widget menu).
-fn silent_update_question() {
-    let text = tr(SILENT_UPDATE_QUESTION);
-    let yes = unsafe {
-        MessageBoxW(
-            None,
-            &windows::core::HSTRING::from(text),
-            &windows::core::HSTRING::from(tr("Install updates silently")),
-            MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND | MB_TOPMOST,
-        )
-    } == IDYES;
-    if yes {
-        save_dword("AutoCheckUpdates", 1);
-        save_dword("SilentUpdates", 1);
-    }
-}
-
-const SILENT_UPDATE_QUESTION: &str = n_("Should BatteryHub install new versions by itself?\n\nWhen it starts and finds a new version, it downloads it from GitHub, checks its SHA-256 checksum and installs it in the background, without asking. Your settings and autostart are kept.\n\nYou can change this any time in the widget menu (Settings).");
-
 const FREE_NOTICE: &str = n_("BatteryHub is free and will always stay free.\n\nNobody should ever pay for it. If you paid someone for BatteryHub, you were scammed: ask them for a refund.\n\nThe only official place to get it is the GitHub page: github.com/ferloom/Wireless-Device-Battery-Monitor\n\nMade with love by ferloom.");
 
 /// The label and seconds until it changes. The units match the dashboard's relative times.
@@ -11997,8 +11622,6 @@ fn menu_continuation(id: usize, devices: &[DeviceStatus]) -> MenuContinuation {
         };
     }
     match id {
-        ID_AUTO_UPDATE if auto_update() => Update,
-        ID_SILENT_UPDATE if silent_install() => Update,
         ID_BACKGROUND | ID_COMPACT | ID_SHOW_EMPTY | ID_LOCK_ORDER | ID_CHARGE_ANIM
         | ID_RING | ID_CONNECTION_ICONS | ID_LEVEL_COLORS | ID_GREY_CARD | ID_SHOW_BAR | ID_SHOW_PERCENT | ID_SHOW_VALUES
         | ID_CAPTIONS | ID_TEXT_BOLD | ID_HIDE_SIGN | ID_SMALL_SIGN | ID_AUTOSTART | ID_ON_CHANGE | ID_PAUSE_IN_GAMES | ID_TRY_UNKNOWN | ID_MOUSE_DPI
@@ -12013,10 +11636,9 @@ fn menu_continuation(id: usize, devices: &[DeviceStatus]) -> MenuContinuation {
             || (ID_BEDTIME_FROM_FIRST..ID_BEDTIME_FROM_FIRST + BEDTIME_FROM.len()).contains(&id) => Update,
         ID_MIRRORING | ID_PS_BLUETOOTH
         | ID_POSITION_LEFT | ID_POSITION_RIGHT
-        | ID_HEIGHT_UP | ID_HEIGHT_DOWN | ID_LANG_AUTO => Restore,
+        | ID_HEIGHT_UP | ID_HEIGHT_DOWN => Restore,
         id if (ID_HEIGHT_FIRST..ID_HEIGHT_FIRST + HEIGHT_OFFSETS.len()).contains(&id)
-            || (ID_POSITION_FIRST..ID_POSITION_FIRST + POSITION_OFFSETS.len()).contains(&id)
-            || (ID_LANG_FIRST..=ID_LANG_LAST).contains(&id) => Restore,
+            || (ID_POSITION_FIRST..ID_POSITION_FIRST + POSITION_OFFSETS.len()).contains(&id) => Restore,
         _ => Close,
     }
 }
@@ -12028,7 +11650,6 @@ struct MenuEntries {
     offset: u32,
     offset_y: i32,
     others: Vec<(String, String)>,
-    languages: Vec<(String, String)>,
     default_previews: Vec<Option<settings::NewDeviceDefaults>>,
 }
 
@@ -12227,7 +11848,6 @@ unsafe fn show_menu_once(
             let (offset, offset_y, align_left) = (lay.offset, lay.offset_y, lay.side != SIDE_RIGHT);
             let others: Vec<(String, String)> =
                 secondary_taskbars().into_iter().take(ID_MONITOR_GONE - ID_MONITOR_FIRST).map(|b| (monitor_id(b), monitor_label(b))).collect();
-            let languages = batteryhub::i18n::available();
             // Widget: how and where the strip looks (#520).
             if panel.is_some() && let Ok(widget) = CreatePopupMenu() {
                 ui::MenuIcons::check_or_icon(widget);
@@ -12600,30 +12220,6 @@ unsafe fn show_menu_once(
                 let _ = AppendMenuW(settings_menu, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
                 settings::append_device_profiles(settings_menu, SETTINGS_KEY, icons);
                 let _ = AppendMenuW(settings_menu, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
-                // Language: Windows' language, every built-in and user language, and a new one.
-                if let Ok(sub) = CreatePopupMenu() {
-                    ui::MenuIcons::check_or_icon(sub);
-                    let chosen = language_choice();
-                    // Names the language it resolves to: Windows' display language, not its region format.
-                    let codes: Vec<String> = languages.iter().map(|(c, _)| c.clone()).collect();
-                    let auto = batteryhub::i18n::pick(&batteryhub::i18n::windows_language(), &codes);
-                    let auto_name = languages.iter().find(|(c, _)| c.eq_ignore_ascii_case(&auto)).map_or(auto.as_str(), |(_, n)| n.as_str());
-                    let auto_label = format!("{} ({auto_name})", tr("Windows language"));
-                    let _ = AppendMenuW(sub, MF_STRING | check(chosen.is_empty()), ID_LANG_AUTO, &windows::core::HSTRING::from(auto_label));
-                    let _ = AppendMenuW(sub, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
-                    for (i, (code, name)) in languages.iter().enumerate().take(ID_LANG_LAST - ID_LANG_FIRST + 1) {
-                        let on = chosen.eq_ignore_ascii_case(code);
-                        let _ = AppendMenuW(sub, MF_STRING | check(on), ID_LANG_FIRST + i, &windows::core::HSTRING::from(name.as_str()));
-                    }
-                    let _ = AppendMenuW(sub, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
-                    let _ = AppendMenuW(sub, MF_STRING, ID_LANG_NEW, &windows::core::HSTRING::from(tr("Create your own language...")));
-                    icons.set(sub, ID_LANG_NEW as u32, false, ui::glyph::ADD);
-                    let _ = AppendMenuW(sub, MF_STRING, ID_LANG_FOLDER, &windows::core::HSTRING::from(tr("Open the languages folder")));
-                    icons.set(sub, ID_LANG_FOLDER as u32, false, ui::glyph::FOLDER);
-                    let n = GetMenuItemCount(Some(settings_menu));
-                    let _ = AppendMenuW(settings_menu, MF_STRING | MF_POPUP, sub.0 as usize, &windows::core::HSTRING::from(tr("Language")));
-                    icons.set(settings_menu, n as u32, true, ui::glyph::LANGUAGE);
-                }
                 let _ = AppendMenuW(settings_menu, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
                 let _ = AppendMenuW(
                     settings_menu,
@@ -12632,17 +12228,6 @@ unsafe fn show_menu_once(
                     &windows::core::HSTRING::from(if ui::autostart_enabled(autostart_name()) && autostart_blocked() { tr(AUTOSTART_BLOCKED_LABEL) } else { tr("Automatically start with Windows") }),
                 );
                 icons.set(settings_menu, ID_AUTOSTART as u32, false, ui::glyph::POWER);
-                let _ = AppendMenuW(settings_menu, MF_STRING | check(auto_update()), ID_AUTO_UPDATE, &windows::core::HSTRING::from(tr("Automatically check for updates")));
-                icons.set(settings_menu, ID_AUTO_UPDATE as u32, false, ui::glyph::SYNC);
-                let _ = AppendMenuW(
-                    settings_menu,
-                    MF_STRING
-                        | check(silent_install())
-                        | if auto_update() { MF_ENABLED } else { MF_GRAYED },
-                    ID_SILENT_UPDATE,
-                    &windows::core::HSTRING::from(tr("Install updates silently")),
-                );
-                icons.set(settings_menu, ID_SILENT_UPDATE as u32, false, ui::glyph::SILENT);
                 let n = GetMenuItemCount(Some(menu));
                 let _ = AppendMenuW(menu, MF_STRING | MF_POPUP, settings_menu.0 as usize, &windows::core::HSTRING::from(tr("Settings")));
                 icons.set(menu, n as u32, true, ui::glyph::SETTINGS);
@@ -12651,16 +12236,9 @@ unsafe fn show_menu_once(
                 let _ = AppendMenuW(menu, MF_STRING, ID_PREFERENCES, &windows::core::HSTRING::from(tr("Settings")));
                 icons.set(menu, ID_PREFERENCES as u32, false, ui::glyph::SETTINGS);
             }
-            // Help: updates, other versions, device requests, the project's pages and the latest
-            // releases (their pages; loaded in the background).
+            // Help: device requests, the project's pages, and the free notice.
             if let Ok(sub) = CreatePopupMenu() {
                 ui::MenuIcons::check_or_icon(sub);
-                let busy = UPDATE_BUSY.load(std::sync::atomic::Ordering::Relaxed);
-                let label = if busy { tr("Checking for updates...") } else { tr("Check for updates...") };
-                let _ = AppendMenuW(sub, MF_STRING | if busy { MF_GRAYED } else { MF_ENABLED }, ID_CHECK_UPDATES, &windows::core::HSTRING::from(label));
-                icons.set(sub, ID_CHECK_UPDATES as u32, false, ui::glyph::DOWNLOAD);
-                let _ = AppendMenuW(sub, MF_STRING, ID_VERSIONS, &windows::core::HSTRING::from(tr("Install another version...")));
-                icons.set(sub, ID_VERSIONS as u32, false, ui::glyph::HISTORY);
                 let _ = AppendMenuW(sub, MF_STRING, ID_REQUEST, &windows::core::HSTRING::from(tr("Request support for a device...")));
                 icons.set(sub, ID_REQUEST as u32, false, ui::glyph::MAIL);
                 let _ = AppendMenuW(sub, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
@@ -12672,17 +12250,6 @@ unsafe fn show_menu_once(
                 icons.set(sub, ID_HELP_DISCORD as u32, false, ui::glyph::CHAT);
                 let _ = AppendMenuW(sub, MF_STRING, ID_HELP_FREE, &windows::core::HSTRING::from(format!("{}  ♥", tr("BatteryHub is free and will stay free"))));
                 icons.set(sub, ID_HELP_FREE as u32, false, ui::glyph::HEART);
-                let _ = AppendMenuW(sub, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
-                let _ = AppendMenuW(sub, MF_STRING | MF_GRAYED, 0, &windows::core::HSTRING::from(tr("Recent updates")));
-                let releases = recent_releases();
-                if releases.is_empty() {
-                    let _ = AppendMenuW(sub, MF_STRING | MF_GRAYED, 0, &windows::core::HSTRING::from(tr("Loading...")));
-                }
-                for (i, (version, _)) in releases.iter().enumerate().take(HELP_RELEASES) {
-                    let current = batteryhub::install::version_cmp(version, batteryhub::install::VERSION).is_eq();
-                    let label = if current { format!("v{version}  ✓") } else { format!("v{version}") };
-                    let _ = AppendMenuW(sub, MF_STRING, ID_HELP_RELEASE_FIRST + i, &windows::core::HSTRING::from(label));
-                }
                 let n = GetMenuItemCount(Some(menu));
                 let _ = AppendMenuW(menu, MF_STRING | MF_POPUP, sub.0 as usize, &windows::core::HSTRING::from(tr("Help")));
                 icons.set(menu, n as u32, true, ui::glyph::INFO);
@@ -12690,7 +12257,7 @@ unsafe fn show_menu_once(
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, windows::core::PCWSTR::null());
             let _ = AppendMenuW(menu, MF_STRING, ID_EXIT, &windows::core::HSTRING::from(tr("Exit")));
             icons.set(menu, ID_EXIT as u32, false, ui::glyph::EXIT);
-            MenuEntries { target, look, mirroring, offset, offset_y, others, languages, default_previews }
+            MenuEntries { target, look, mirroring, offset, offset_y, others, default_previews }
         });
         let command_devices = Rc::clone(&devices);
         let command_off = Rc::clone(&off);
@@ -12717,7 +12284,7 @@ unsafe fn show_menu_once(
             }
             let devices = command_devices.as_slice();
             let off = command_off.as_slice();
-            let MenuEntries { target, look: _, mirroring, offset, offset_y, others, languages, default_previews } = entries;
+            let MenuEntries { target, look: _, mirroring, offset, offset_y, others, default_previews } = entries;
             let (target, mirroring, offset, offset_y) = (*target, *mirroring, *offset, *offset_y);
             if float::group_command(cmd) || sections::command(cmd, others) {
                 return;
@@ -12799,8 +12366,6 @@ unsafe fn show_menu_once(
                         a.place();
                     });
                 }
-                ID_CHECK_UPDATES => check_for_updates(main, false),
-                ID_VERSIONS => open_version_list(main),
                 ID_ICONS_MODE => {
                     let on = with_app(|a| {
                         a.icons_mode = !a.icons_mode;
@@ -12970,16 +12535,11 @@ unsafe fn show_menu_once(
                         a.sync_app_icon();
                     });
                 }
-                ID_HELP_GITHUB => open_url(&format!("https://github.com/{}", batteryhub::update::REPO)),
+                ID_HELP_GITHUB => open_url(&format!("https://github.com/{}", batteryhub::report::REPO)),
                 ID_HELP_DISCORD => open_url(DISCORD_URL),
                 ID_HELP_FREE => open_url(SUPPORT_URL),
                 ID_SITE => open_url(SITE_URL),
                 ID_SITE_DEVICES => open_url(DEVICES_URL),
-                id if (ID_HELP_RELEASE_FIRST..ID_HELP_RELEASE_FIRST + HELP_RELEASES).contains(&id) => {
-                    if let Some((_, url)) = recent_releases().get(id - ID_HELP_RELEASE_FIRST) {
-                        open_url(url);
-                    }
-                }
                 ID_COMPACT => {
                     with_app(|a| {
                         a.set_look(target, None, |l| l.compact = !l.compact);
@@ -13035,63 +12595,10 @@ unsafe fn show_menu_once(
                         a.sync_mirrors();
                     });
                 }
-                ID_AUTO_UPDATE => {
-                    let on = !auto_update();
-                    save_dword("AutoCheckUpdates", on as u32);
-                    if on {
-                        message(
-                            main,
-                            &tr(
-                                "Automatic update check is on.\n\nBatteryHub looks for a new version only when it starts (at sign-in or when you start it), not while it runs. When there is one, it asks you whether to update (or, with \"Install updates silently\", installs it in the background).",
-                            ),
-                            MB_OK | MB_ICONINFORMATION,
-                        );
-                    }
-                }
-                ID_SILENT_UPDATE => {
-                    let on = !silent_install();
-                    save_dword("SilentUpdates", on as u32);
-                    if on {
-                        message(
-                            main,
-                            &tr(
-                                "Silent updates are on.\n\nWhen BatteryHub starts and finds a new version, it downloads it from GitHub, checks its SHA-256 checksum and installs it in the background, without asking and without showing anything. Your settings and autostart are kept.",
-                            ),
-                            MB_OK | MB_ICONINFORMATION,
-                        );
-                    }
-                }
                 ID_REQUEST | ID_FEEDBACK => {
                     let first = with_app(|a| a.dashboard_devices().into_iter().next()).flatten();
                     use batteryhub::dashboard::preferences as page;
                     page::open_at(target, if cmd == ID_FEEDBACK { page::OPEN_FEEDBACK } else { page::OPEN_REQUEST }, first);
-                }
-                ID_LANG_AUTO => set_language(""),
-                id if (ID_LANG_FIRST..=ID_LANG_LAST).contains(&id) => {
-                    if let Some((code, _)) = languages.get(id - ID_LANG_FIRST) {
-                        set_language(code);
-                    }
-                }
-                ID_LANG_NEW => match batteryhub::i18n::create_template() {
-                    Ok(path) => {
-                        let _ = std::process::Command::new("notepad.exe").arg(&path).spawn();
-                        message(
-                            main,
-                            &trf(
-                                "A new language file was created:\n{path}\n\nIt lists every text of BatteryHub. Write the translation after the equals sign on each line, set @code and @name at the top, save it, and then pick it in the Language menu. Texts you leave out stay in English.",
-                                &[("path", &path.display().to_string())],
-                            ),
-                            MB_OK | MB_ICONINFORMATION,
-                        );
-                    }
-                    Err(e) => {
-                        message(main, &trf("Could not create the language file:\n{error}", &[("error", &e.to_string())]), MB_OK | MB_ICONWARNING);
-                    }
-                },
-                ID_LANG_FOLDER => {
-                    let dir = batteryhub::i18n::user_dir();
-                    let _ = std::fs::create_dir_all(&dir);
-                    let _ = std::process::Command::new("explorer.exe").arg(&dir).spawn();
                 }
                 ID_AUTOSTART => {
                     let on = !ui::autostart_enabled(autostart_name());
@@ -13352,7 +12859,7 @@ unsafe fn show_menu_once(
                 batteryhub::applog::info("menu", &format!("game path=retry foreground={foreground} duration_ms={} reopened=false", started.elapsed().as_millis()));
             }
             let bookmark = reopen.or_else(|| {
-                (!matches!(cmd, ID_AUTO_UPDATE | ID_SILENT_UPDATE) && menu_continuation(cmd, &devices) != MenuContinuation::Close)
+                (menu_continuation(cmd, &devices) != MenuContinuation::Close)
                     .then(|| menu_session::Bookmark::for_submenu(menu, cmd)).flatten()
             });
             drop(modern);
@@ -14097,21 +13604,6 @@ fn compact_lines(pieces: &[(Option<usize>, i32)]) -> (i32, i32) {
         }
     }
     (icon, row)
-}
-
-/// A horizontal widget's room: `fits` as it is drawn now, `other_fits` in the other style.
-/// Returns (drawn as rings from now on, there is room), or None while checking whether rings fit.
-fn squeeze_step(can_squeeze: bool, squeezed: bool, fits: bool, other_fits: impl FnOnce() -> Option<bool>) -> Option<(bool, bool)> {
-    match (can_squeeze, squeezed) {
-        (false, _) => Some((false, fits)),
-        (true, false) if fits => Some((false, true)),
-        (true, false) => {
-            let rings_fit = other_fits()?;
-            Some((rings_fit, rings_fit))
-        }
-        (true, true) if other_fits() == Some(true) => Some((false, true)),
-        (true, true) => Some((true, fits)),
-    }
 }
 
 /// Reading of a whole widget drawn by an add-on, or by the text add-ons together.
@@ -15368,24 +14860,6 @@ extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 on_same_name_prompt();
                 LRESULT(0)
             }
-            WM_RESQUEEZE => {
-                // To rings for lack of room, or back: pops in like the menu's switch.
-                with_app(|a| {
-                    let changed = a.resqueezed.borrow().clone();
-                    for strip in changed.iter().filter(|&&h| a.squeezed.borrow().contains_key(&(h.0 as isize))) {
-                        a.fell_right.borrow_mut().remove(&(strip.0 as isize));
-                    }
-                    a.paint();
-                    a.resqueezed.borrow_mut().retain(|h| !changed.contains(h));
-                    a.place_sensors();
-                    for strip in changed {
-                        if IsWindowVisible(strip).as_bool() {
-                            a.start_pop(strip, false);
-                        }
-                    }
-                });
-                LRESULT(0)
-            }
             drawn::WM_FRAME => {
                 let stale = drawn::take_stale();
                 drawn::forget(&stale);
@@ -15533,23 +15007,9 @@ extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                             a.place_widget(bar, strip);
                         }
                     }
-                    TIMER_UPDATED => {
-                        let _ = KillTimer(Some(hwnd), TIMER_UPDATED);
-                        if let Some(old) = a.updated_from.take() {
-                            let text = trf(
-                                "Update finished.\n\nBatteryHub was updated:  {old}  ->  {new}\n\nYour settings and autostart were kept.",
-                                &[("old", &batteryhub::install::label_of(&old)), ("new", &batteryhub::install::version_label())],
-                            );
-                            batteryhub::window_results::spawn(hwnd, WM_SHOW_UPDATED, move || text);
-                        }
-                    }
                     TIMER_FIRST_POLL => {
                         let _ = KillTimer(Some(hwnd), TIMER_FIRST_POLL);
                         a.start_poll();
-                    }
-                    TIMER_AUTO_UPDATE => {
-                        let _ = KillTimer(Some(hwnd), TIMER_AUTO_UPDATE);
-                        auto_check(hwnd);
                     }
                     TIMER_BTWATCH => {
                         // Bluetooth connect / disconnect does not add or remove device nodes, so
@@ -15678,34 +15138,6 @@ extern "system" fn main_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     }
                     a.sync_mirrors();
                 });
-                LRESULT(0)
-            }
-            WM_SHOW_UPDATED => {
-                // Shown outside the timer handler, so the app is not borrowed while the box is open.
-                if let Some(text) = batteryhub::window_results::take::<String>(hwnd, msg, wp) {
-                    message(hwnd, &text, MB_OK | MB_ICONINFORMATION);
-                }
-                LRESULT(0)
-            }
-            WM_AUTO_CHECKED => {
-                let Some(code) = batteryhub::window_results::take::<Option<i32>>(hwnd, msg, wp) else { return LRESULT(0) };
-                match code {
-                    Some(0) => {}
-                    Some(2) => check_for_updates(hwnd, true),
-                    _ => retry_auto_update(hwnd),
-                }
-                LRESULT(0)
-            }
-            WM_UPDATE_CHECKED => {
-                if let Some(check) = batteryhub::window_results::take(hwnd, msg, wp) {
-                    on_update_checked(hwnd, check);
-                }
-                LRESULT(0)
-            }
-            WM_UPDATE_DOWNLOADED => {
-                if let Some(result) = batteryhub::window_results::take(hwnd, msg, wp) {
-                    on_update_downloaded(hwnd, result);
-                }
                 LRESULT(0)
             }
             WM_TRAY if wp.0 as u32 & 0xF000_0000 == NOTIFY_UID => {
@@ -15971,21 +15403,12 @@ fn main() {
         // On the taskbar the add-ons bring their texts when they start, after the devices' widget is
         // there (`addon_host::start`): loading them takes as much as all the rest.
         batteryhub::i18n::WITH_ADDONS.store(std::env::args().len() > 1, std::sync::atomic::Ordering::Relaxed);
-        batteryhub::i18n::set_language(&language_choice());
+        batteryhub::i18n::set_language("zh-CN");
         // `--report`: only the "Request support for a device" window (also while BatteryHub runs).
         if std::env::args().any(|a| a == "--report" || a == "--feedback") {
             let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             batteryhub::report_window::run_standalone();
             return;
-        }
-        // `--releases`: the Help menu's list, fetched in a process that ends right after.
-        if std::env::args().any(|a| a == "--releases") {
-            fetch_releases();
-            return;
-        }
-        // `--update-check`: the automatic check, in a process that ends right after.
-        if std::env::args().any(|a| a == "--update-check") {
-            std::process::exit(update_check_code(&batteryhub::update::check()));
         }
         // `--listen VID:PID`: diagnostic recording of a device's HID reports (see listen.rs).
         let args: Vec<String> = std::env::args().collect();
@@ -16128,23 +15551,11 @@ fn main() {
         );
         SetTimer(Some(main), TIMER_BTWATCH, 3000, None);
         SetTimer(Some(main), TIMER_QUICK, DPI_PANEL_MS, None);
-        if auto_update() {
-            SetTimer(Some(main), TIMER_AUTO_UPDATE, AUTO_UPDATE_DELAY_MS, None);
-        }
-        // The Help menu's latest releases, asked for soon, so they are there the first time the
-        // menu opens (not "Loading..."). It starts a process: not while everything else starts.
-        std::thread::spawn(|| {
-            std::thread::sleep(std::time::Duration::from_secs(8));
-            recent_releases();
-        });
         // Started by the setup after a new installation: say once that BatteryHub is free (people
         // were found selling it). Its own thread, so the strip keeps working while it is open.
         if batteryhub::util::reg_get_string(SETTINGS_KEY, "FreeNotice").is_some() {
             batteryhub::util::reg_delete_value(SETTINGS_KEY, "FreeNotice");
-            std::thread::spawn(|| {
-                free_notice();
-                silent_update_question();
-            });
+            std::thread::spawn(free_notice);
         }
         // Autostart is on but cannot work (marked to run as administrator): say so once, as the
         // user had to start BatteryHub by hand to see it.
@@ -16154,14 +15565,6 @@ fn main() {
         {
             save_dword("AdminAutostartNotice", 1);
             std::thread::spawn(admin_autostart_notice);
-        }
-        // Started by the setup after an update: say so once.
-        if let Some(old) = batteryhub::util::reg_get_string(SETTINGS_KEY, "UpdatedFrom") {
-            batteryhub::util::reg_delete_value(SETTINGS_KEY, "UpdatedFrom");
-            if batteryhub::install::label_of(&old) != batteryhub::install::version_label() {
-                with_app(|a| a.updated_from = Some(old));
-                SetTimer(Some(main), TIMER_UPDATED, 2000, None);
-            }
         }
 
         let mut msg = MSG::default();
@@ -16183,6 +15586,17 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn logitech_and_rapoo_unknown_levels_fall_back_to_the_last_one() {
+        use batteryhub::device::DeviceStatus;
+        let logi = DeviceStatus { key: "logi:unit:77E484CC".into(), hw: Some((0x046D, 0xC539)), percent: -1, charging: true, ..Default::default() };
+        assert!(super::App::keeps_last_level(&logi));
+        let rapoo = DeviceStatus { key: "rapoo:mt760".into(), hw: Some((0x24AE, 0x1870)), percent: -1, ..Default::default() };
+        assert!(super::App::keeps_last_level(&rapoo));
+        assert!(!super::App::keeps_last_level(&DeviceStatus { key: "demo:mouse".into(), hw: Some((0x1234, 0x5678)), ..Default::default() }));
+        assert!(!super::App::keeps_last_level(&DeviceStatus { key: "hid:5".into(), hw: Some((0x046D, 0xC539)), ..Default::default() }));
+    }
+
     #[test]
     fn a_blurred_dot_spreads_evenly() {
         let (w, h) = (31, 21);
@@ -17246,14 +16660,6 @@ mod tests {
     }
 
     #[test]
-    fn stored_releases() {
-        let page = format!("https://github.com/{}/releases/tag/v2.2", batteryhub::update::REPO);
-        let text = format!("2.2 {page}\n2.1 https://example.com/x\nnonsense\n");
-        assert_eq!(parse_releases(&text), [("2.2".to_string(), page)]);
-        assert!(parse_releases("").is_empty());
-    }
-
-    #[test]
     fn monitor_choice_uses_stable_identity() {
         let ids = [r"\\?\DISPLAY#AUO7EAD#4&123456#0&0#{monitor}".to_string(), r"\\?\DISPLAY#GSM5C7A#5&abcdef#0&0#{monitor}".to_string()];
         let primary = r"\\.\DISPLAY1";
@@ -17411,23 +16817,6 @@ mod tests {
         assert!(canvas.px.iter().any(|p| (1..255).contains(&(p >> 24))));
         assert_eq!(canvas.px[6 * 13 + 6] >> 24, 255);
         assert!(canvas.px.iter().eq(canvas.px.iter().rev()));
-    }
-
-    #[test]
-    fn rings_are_tried_before_giving_up() {
-        let never = || panic!("not asked");
-        // Fits as chosen; otherwise only switch to rings if their measured width fits.
-        assert_eq!(squeeze_step(true, false, true, never), Some((false, true)));
-        assert_eq!(squeeze_step(true, false, false, || Some(true)), Some((true, true)));
-        assert_eq!(squeeze_step(true, false, false, || Some(false)), Some((false, false)));
-        assert_eq!(squeeze_step(true, false, false, || None), None);
-        // As rings: fits or not; back as chosen once that fits.
-        assert_eq!(squeeze_step(true, true, true, || Some(false)), Some((true, true)));
-        assert_eq!(squeeze_step(true, true, false, || Some(false)), Some((true, false)));
-        assert_eq!(squeeze_step(true, true, true, || Some(true)), Some((false, true)));
-        assert_eq!(squeeze_step(true, true, true, || None), Some((true, true)));
-        // Ring style already chosen: nothing narrower to try.
-        assert_eq!(squeeze_step(false, false, false, never), Some((false, false)));
     }
 
     #[test]

@@ -214,8 +214,8 @@ fn contributors(hwnd: HWND) -> Vec<String> {
         let window = hwnd.0 as usize;
         std::thread::spawn(move || {
             // shortcut: one page of the API, so at most 100; follow its pages beyond that.
-            let url = format!("https://api.github.com/repos/{}/contributors?per_page=100&anon=1", crate::update::REPO);
-            let Ok(body) = crate::update::http_get(&url) else { return };
+            let url = format!("https://api.github.com/repos/{}/contributors?per_page=100&anon=1", crate::net::REPO);
+            let Ok(body) = crate::net::http_get(&url) else { return };
             let found = contributor_names(&String::from_utf8_lossy(&body));
             if !found.is_empty() {
                 *NAMES.lock().unwrap_or_else(|e| e.into_inner()) = Some(found);
@@ -510,7 +510,7 @@ impl Dash {
                 self.start_anim();
             }
         } else if id == CONTRIBUTORS {
-            let url = format!("https://github.com/{}/graphs/contributors", crate::update::REPO);
+            let url = format!("https://github.com/{}/graphs/contributors", crate::net::REPO);
             crate::addons::open("explorer.exe", std::path::Path::new(&url));
         } else if matches!(id, GITHUB | S1XRR | NER0NCH | KIMBERLY | SITE | SUPPORT | DISCORD) {
             let url = match id {

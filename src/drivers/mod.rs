@@ -161,6 +161,7 @@ pub mod razer_wolverine;
 pub mod requested;
 pub mod roccat;
 pub mod royal_kludge;
+pub mod royalaxe;
 pub mod rog_azoth;
 pub mod rog_omni;
 pub mod rog_pelta;

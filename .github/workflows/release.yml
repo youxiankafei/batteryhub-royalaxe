@@ -1,0 +1,70 @@
+# 版本 tag（v*）触发：构建 x64 安装器，连同 SHA256SUMS.txt 发布到 GitHub Release。
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: |
+            .
+            installer
+
+      - name: Build the program
+        run: cargo build --release --locked --bins
+
+      - name: Build the setup
+        shell: pwsh
+        run: |
+          $env:BH_PAYLOAD_DIR = Join-Path $PWD 'target\release'
+          cargo build --release --locked --manifest-path installer/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Package release files
+        shell: pwsh
+        run: |
+          # 与 build-release.ps1 一致：VERSION 2.9.0 生成 v2.9 资产名。
+          $version = (Get-Content VERSION -Raw).Trim()
+          $label = 'v' + ($version -replace '\.0$', '')
+          New-Item -ItemType Directory release -Force | Out-Null
+          $name = "BatteryHub-Taskbar-Setup-$label.exe"
+          Copy-Item 'installer\target\release\BatteryHub-Taskbar-Setup.exe' "release\$name"
+          Get-FileHash "release\$name" -Algorithm SHA256 | ForEach-Object {
+            '{0}  {1}' -f $_.Hash.ToLower(), $name
+          } | Set-Content 'release\SHA256SUMS.txt' -Encoding ascii
+          Get-ChildItem release | Format-Table Name, Length -AutoSize
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 重跑同一 tag 时覆盖该 release 的资产，不新建 release。
+          tag="${GITHUB_REF_NAME}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release/* --clobber
+          else
+            gh release create "$tag" release/* --title "BatteryHub $tag" --generate-notes
+          fi
