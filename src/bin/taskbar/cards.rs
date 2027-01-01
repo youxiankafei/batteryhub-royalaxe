@@ -1181,13 +1181,13 @@ mod tests {
     }
 
     #[test]
-    fn ukrainian_texts_fit_at_every_scale() {
-        let uk = lang("uk");
-        let via = &uk["Logitech receiver"];
-        assert_eq!(via, "Приймач Logitech");
-        let left = uk["about {time} left"].replace("{time}", "6 д 19 год");
-        let unsure = &uk["Time left: not enough data yet"];
-        let age = uk["measured {age}"].replace("{age}", &uk["{time} ago"].replace("{time}", "59 хв"));
+    fn chinese_texts_fit_at_every_scale() {
+        let zh = lang("zh-CN");
+        let via = &zh["Logitech receiver"];
+        assert_eq!(via, "Logitech 接收器");
+        let left = zh["about {time} left"].replace("{time}", "6 天 19 小时");
+        let unsure = &zh["Time left: not enough data yet"];
+        let age = zh["measured {age}"].replace("{age}", &zh["{time} ago"].replace("{time}", "59 分钟"));
         for scale in [1.0, 1.25, 1.5] {
             let px = |v: f32| (v * scale).round() as i32;
             let f = Fonts::new(scale, TEXT_SIZE_DEFAULT, false);

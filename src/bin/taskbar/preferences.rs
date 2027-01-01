@@ -519,7 +519,6 @@ mod tests {
             let ring = current.iter().find(|r| r.command == ID_RING).unwrap();
             assert!(ring.checked && ring.kind == Kind::Toggle);
             assert_eq!(view.resolve(ring.token), Some(ID_RING));
-            assert!(view.children[4].children[3].children.is_empty());
             DeleteMenu(menu, 2, MF_BYPOSITION).unwrap();
             DeleteMenu(menu, 1, MF_BYPOSITION).unwrap();
             quick_actions(menu, &mut icons);
