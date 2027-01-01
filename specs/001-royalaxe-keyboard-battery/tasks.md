@@ -1,6 +1,6 @@
 # Tasks: 御斧键盘电量接入
 
-**Input**: Design documents from `/specs/057-royalaxe-keyboard-battery/`
+**Input**: Design documents from `/specs/001-royalaxe-keyboard-battery/`
 
 **Prerequisites**: plan.md (required), spec.md (required for user stories), research.md, data-model.md, contracts/
 
@@ -17,7 +17,7 @@
 ## Path Conventions
 
 - **Single project**: `demo/Wireless-Device-Battery-Monitor/src/`, `demo/Wireless-Device-Battery-Monitor/examples/` at repository root
-- Feature docs live under `specs/057-royalaxe-keyboard-battery/`
+- Feature docs live under `specs/001-royalaxe-keyboard-battery/`
 
 ## Phase 1: Setup (Shared Infrastructure)
 

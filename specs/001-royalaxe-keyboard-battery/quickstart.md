@@ -1,6 +1,6 @@
 # Quickstart: 御斧键盘电量接入
 
-**Feature**: `057-royalaxe-keyboard-battery`
+**Feature**: `001-royalaxe-keyboard-battery`
 
 ## 前置条件
 

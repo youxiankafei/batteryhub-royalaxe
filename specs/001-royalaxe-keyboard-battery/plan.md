@@ -1,8 +1,8 @@
 # Implementation Plan: 御斧键盘电量接入
 
-**Branch**: `057-royalaxe-keyboard-battery` | **Date**: 2026-12-19 | **Spec**: [spec.md](./spec.md)
+**Branch**: `001-royalaxe-keyboard-battery` | **Date**: 2026-12-19 | **Spec**: [spec.md](./spec.md)
 
-**Input**: Feature specification from `/specs/057-royalaxe-keyboard-battery/spec.md`
+**Input**: Feature specification from `/specs/001-royalaxe-keyboard-battery/spec.md`
 
 ## Summary
 
@@ -34,7 +34,7 @@
 
 - **原则 I（代码风格）**：Rust 代码，不涉及 Java 行内导包/命名约束；文件注释遵循仓库现有 Rust 风格，仅保留关键协议与锚点说明。
 - **原则 IV（构建与测试）**：单元测试不依赖 Spring 容器，可单独 `cargo test` 运行；真机验证用真实设备，不用 mock 冒充硬件。
-- **原则 V（Spec 与文档）**：已先完成 `specs/057-royalaxe-keyboard-battery/spec.md`；新建文档使用中文；协议事实与调研依据记录在 `research.md`。
+- **原则 V（Spec 与文档）**：已先完成 `specs/001-royalaxe-keyboard-battery/spec.md`；新建文档使用中文；协议事实与调研依据记录在 `research.md`。
 - **合规检查**：本次为 Rust 模块，不涉及 Java 微服务规则；实现后按仓库现有 hook 与 `zbm_dev_rule` 适用项自查。
 - **结论**：PASS，无需要说明的违反项。
 
@@ -43,7 +43,7 @@
 ### Documentation (this feature)
 
 ```text
-specs/057-royalaxe-keyboard-battery/
+specs/001-royalaxe-keyboard-battery/
 ├── plan.md              # This file (/speckit-plan command output)
 ├── research.md          # Phase 0 output
 ├── data-model.md        # Phase 1 output

@@ -1,6 +1,6 @@
 # Feature Specification: 御斧键盘电量接入
 
-**Feature Branch**: `057-royalaxe-keyboard-battery`
+**Feature Branch**: `001-royalaxe-keyboard-battery`
 
 **Created**: 2026-12-19
 

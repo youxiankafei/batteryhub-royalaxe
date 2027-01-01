@@ -1,6 +1,6 @@
 # Data Model: 御斧键盘电量接入
 
-**Feature**: `057-royalaxe-keyboard-battery`
+**Feature**: `001-royalaxe-keyboard-battery`
 
 ## 1. 输入设备与集合
 
@@ -36,7 +36,7 @@
 | `r[0]` | Report ID | 必须 `0x00` |
 | `r[1]` | 未确认标志 | `0/1`；实测连接时 `0`，不参与在线判定；其他拒绝 |
 | `r[2]` | 电量百分比 | `1..=100`；`0` 或 `>100` 拒绝 |
-| `r[3]` | 易变标志 | 只校验 `0/1`，不表示充电（059）；其他拒绝 |
+| `r[3]` | 易变标志 | 只校验 `0/1`，不表示充电（003）；其他拒绝 |
 | `r[4]` | 在线标志 | `1` 在线；`0` 休眠/离线；其他拒绝 |
 | `r[5]` | 固定锚点 | 必须 `0` |
 | `r[6]` | 附加标志 | 休眠/离线必须 `0`；在线不约束（实测 0，公开记录可为 1） |
@@ -72,7 +72,7 @@ Reading =
 | `via` | `"2.4 GHz receiver"` |
 | `hw` | `Some((0x25A7, 0x2420))` |
 | `percent` | `Online.percent` 或 `Asleep.percent` |
-| `charging` | 固定 `false`（`0xFB` 无充电字段，059） |
+| `charging` | 固定 `false`（`0xFB` 无充电字段，003） |
 | `asleep` | `Asleep` 为 `true`；`Online` 为 `false` |
 | `connected` | `true`（接收器存在） |
 | `grace_sec` | `1800` |

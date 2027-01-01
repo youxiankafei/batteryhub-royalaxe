@@ -1,4 +1,4 @@
-# Plan: 066 罗技鼠标 DPI 档位调整（增加 1400、去掉 1600）
+# Plan: 010 罗技鼠标 DPI 档位调整（增加 1400、去掉 1600）
 
 1. `src/drivers/logitech.rs`：`DPI_PRESETS` 从 `[400, 800, 1200, 1600, 3200]` 改为 `[400, 800, 1200, 1400, 3200]`，长度仍为 `[u16; 5]`。
 2. `src/drivers/logitech.rs` `mod tests::dpi_list_and_value`：

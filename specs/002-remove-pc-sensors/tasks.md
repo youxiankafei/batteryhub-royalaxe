@@ -1,4 +1,4 @@
-# Tasks: 058 移除电脑传感器
+# Tasks: 002 移除电脑传感器
 
 - [x] T001 删除传感器源码与 PawnIO 资源，新增 legacy_cleanup 并更新 installer。
 - [x] T002 清理 `device.rs` 传感器模型。

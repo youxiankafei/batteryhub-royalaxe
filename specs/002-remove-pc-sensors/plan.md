@@ -1,4 +1,4 @@
-# Plan: 058 移除电脑传感器
+# Plan: 002 移除电脑传感器
 
 1. 删除 `src/sysmon.rs`、`src/cpuhelper.rs`、`src/cputemp.rs`、`assets/pawnio/`；lib.rs 注册改为 `legacy_cleanup`（仅保留旧助手卸载清理：helper_exe / installed / run_elevated / REMOVE_ARG）。
 2. `device.rs`：删除 `TemperatureUnit`、`DeviceKind::{Cpu,Gpu,Memory,Network}`、`DeviceStatus::temp`、`is_system()`、`level_in()`；`level()` 直接返回百分比 / `level_text`。

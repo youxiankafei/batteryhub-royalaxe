@@ -1,6 +1,6 @@
-# 060 御斧键盘休眠帧 `r[4]` 锚点修复
+# 004 御斧键盘休眠帧 `r[4]` 锚点修复
 
-> ⚠ 2026-12-19 22:23 实测纠正：`r[1]=0, r[4]=1` 是在线帧而非休眠帧；以 `specs/064-royalaxe-online-flag-fix/spec.md` 为准。
+> ⚠ 2026-12-19 22:23 实测纠正：`r[1]=0, r[4]=1` 是在线帧而非休眠帧；以 `specs/008-royalaxe-online-flag-fix/spec.md` 为准。
 
 ## 背景
 
@@ -21,7 +21,7 @@
 
 1. `parse_reply` 休眠分支（`r[1]==0`）：仅在 `r[4] > 1 || r[5] != 0 || r[6] != 0` 时返回 `None`。
 2. 在线分支（`r[1]==1`）保持 `r[4] == 1 && r[5] == 0` 不变。
-3. 同步 `specs/057-royalaxe-keyboard-battery/data-model.md`、`contracts/royalaxe-hid-protocol.md`、`research.md` 的锚点说明与样例。
+3. 同步 `specs/001-royalaxe-keyboard-battery/data-model.md`、`contracts/royalaxe-hid-protocol.md`、`research.md` 的锚点说明与样例。
 4. 单元测试补 `00 00 55 00 01 00 00`、`00 00 55 01 01 00 00` → `Asleep { percent: 85 }`，并补 `r[4]=2` 拒绝用例。
 
 ## 变更
