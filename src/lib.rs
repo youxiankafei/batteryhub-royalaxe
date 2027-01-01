@@ -20,7 +20,6 @@ pub mod idle_pads;
 pub mod history;
 pub mod i18n;
 pub mod install;
-pub mod legacy_cleanup;
 pub mod listen;
 pub mod quiet;
 pub mod palettes;

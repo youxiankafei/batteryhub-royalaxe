@@ -578,17 +578,6 @@ pub fn uninstall(ed: &Edition, log: &Log, st: &State, purge: bool, progress: Pro
         }
     }
 
-    // The processor temperature's helper and driver need administrator rights to go.
-    if !cfg!(test) && ed.settings_key == inst::TASKBAR.settings_key && batteryhub::legacy_cleanup::installed() {
-        progress(0.45, &tr("Removing the processor temperature helper"));
-        if batteryhub::legacy_cleanup::run_elevated(&batteryhub::legacy_cleanup::helper_exe(), batteryhub::legacy_cleanup::REMOVE_ARG) == Some(0) {
-            log.ok("Removed the processor temperature helper and its driver");
-            removed.push(format!("helper    {}", batteryhub::legacy_cleanup::helper_exe().display()));
-        } else {
-            errors.push(tr("The processor temperature helper or its driver could not be removed."));
-        }
-    }
-
     progress(0.55, &tr("Removing program files"));
     if let Err(e) = remove_file(log, &st.exe, &mut removed, "program  ") {
         errors.push(e);
