@@ -14655,6 +14655,65 @@ extern "system" fn click_hook_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
     }
 }
 
+/// Side button chatter filter: 40 ms per button. Returns true when the event is dropped.
+#[derive(Default)]
+pub(crate) struct SideButtonDebounce {
+    down: [bool; 2],
+    last_up: [Option<std::time::Instant>; 2],
+}
+
+const SIDE_BUTTON_DEBOUNCE_MS: u64 = 40;
+
+impl SideButtonDebounce {
+    pub(crate) fn step(&mut self, msg: u32, xbutton: u16, now: std::time::Instant) -> bool {
+        let slot = match xbutton {
+            1 => 0,
+            2 => 1,
+            _ => return false,
+        };
+        match msg {
+            WM_XBUTTONDOWN => {
+                if self.down[slot] {
+                    return true;
+                }
+                if self.last_up[slot].is_some_and(|up| now.duration_since(up).as_millis() < u128::from(SIDE_BUTTON_DEBOUNCE_MS)) {
+                    return true;
+                }
+                self.down[slot] = true;
+                false
+            }
+            WM_XBUTTONUP => {
+                if !self.down[slot] {
+                    return true;
+                }
+                self.down[slot] = false;
+                self.last_up[slot] = Some(now);
+                false
+            }
+            _ => false,
+        }
+    }
+}
+
+static SIDE_BUTTON_DEBOUNCE: std::sync::Mutex<SideButtonDebounce> = std::sync::Mutex::new(SideButtonDebounce { down: [false; 2], last_up: [None; 2] });
+
+/// Low-level mouse hook: drops side button chatter before Windows turns it into clicks.
+extern "system" fn side_button_debounce_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if code >= 0 {
+        let msg = wp.0 as u32;
+        if matches!(msg, WM_XBUTTONDOWN | WM_XBUTTONUP) && lp.0 != 0 {
+            let info = unsafe { *(lp.0 as *const MSLLHOOKSTRUCT) };
+            if info.flags & 1 == 0 {
+                let xbutton = (info.mouseData >> 16) as u16;
+                if SIDE_BUTTON_DEBOUNCE.lock().map_or(false, |mut d| d.step(msg, xbutton, std::time::Instant::now())) {
+                    return LRESULT(1);
+                }
+            }
+        }
+    }
+    unsafe { CallNextHookEx(None, code, wp, lp) }
+}
+
 /// Only for synchronous, same-thread owner-draw callbacks delivered by Win32.
 ///
 /// # Safety
@@ -15483,6 +15542,7 @@ fn main() {
             return;
         };
         let taskbar_created = RegisterWindowMessageW(w!("TaskbarCreated"));
+        let side_button_hook = SetWindowsHookExW(WH_MOUSE_LL, Some(side_button_debounce_proc), None, 0);
         // Arrival / removal of any HID device (USB receivers, cables, Bluetooth HID links) is
         // reported to this window even though it is hidden.
         let mut filter = DEV_BROADCAST_DEVICEINTERFACE_W {
@@ -15581,11 +15641,34 @@ fn main() {
             DispatchMessageW(&msg);
         }
         with_app(|a| a.stop_watching_clicks());
+        if let Ok(hook) = side_button_hook {
+            let _ = UnhookWindowsHookEx(hook);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn side_buttons_suppress_chatter_and_keep_fast_intentional_clicks() {
+        use std::time::{Duration, Instant};
+        let t = Instant::now();
+        let mut d = super::SideButtonDebounce::default();
+        for b in [1u16, 2] {
+            assert!(!d.step(super::WM_XBUTTONDOWN, b, t));
+            assert!(!d.step(super::WM_XBUTTONUP, b, t + Duration::from_millis(10)));
+            assert!(d.step(super::WM_XBUTTONDOWN, b, t + Duration::from_millis(15)));
+            assert!(d.step(super::WM_XBUTTONUP, b, t + Duration::from_millis(18)));
+            assert!(!d.step(super::WM_XBUTTONDOWN, b, t + Duration::from_millis(60)));
+            assert!(!d.step(super::WM_XBUTTONUP, b, t + Duration::from_millis(70)));
+            assert!(!d.step(super::WM_XBUTTONDOWN, b, t + Duration::from_millis(130)));
+            assert!(d.step(super::WM_XBUTTONDOWN, b, t + Duration::from_millis(135)));
+            assert!(!d.step(super::WM_XBUTTONUP, b, t + Duration::from_millis(145)));
+            assert!(d.step(super::WM_XBUTTONUP, b, t + Duration::from_millis(150)));
+        }
+        assert!(!d.step(super::WM_XBUTTONDOWN, 3, t));
+    }
+
     #[test]
     fn logitech_and_rapoo_unknown_levels_fall_back_to_the_last_one() {
         use batteryhub::device::DeviceStatus;
