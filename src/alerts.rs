@@ -128,7 +128,7 @@ impl Notifications {
         if !device.connected || device.asleep {
             return false;
         }
-        let threshold = prefs.notify_threshold as i32;
+        let threshold = device.warn_at(prefs.notify_threshold as i32);
         if device.charging || device.is_full() || device.percent >= (threshold + 5).min(100) {
             self.forget(&device.key);
             return false;
@@ -192,11 +192,12 @@ impl BedtimeAlerts {
 
     /// `device` needs the reminder: at or below `below` percent, not charging, not reminded yet.
     pub fn due(&self, device: &DeviceStatus, below: i32) -> bool {
-        !device.key.starts_with("demo:")
+        !device.is_system()
+            && !device.key.starts_with("demo:")
             && device.connected
             && !device.charging
             && !device.is_full()
-            && (0..=below).contains(&device.percent)
+            && (0..=device.warn_at(below)).contains(&device.percent)
             && !self.0.contains(&device.key)
     }
 
@@ -213,7 +214,7 @@ pub struct VoiceAlerts {
 
 impl VoiceAlerts {
     pub fn observe(&mut self, device: &DeviceStatus) -> Option<u8> {
-        if device.key.starts_with("demo:") || !device.connected || device.asleep || !(0..=100).contains(&device.percent) {
+        if device.is_system() || device.key.starts_with("demo:") || !device.connected || device.asleep || !(0..=100).contains(&device.percent) {
             return None;
         }
         let mut stage = self.stages.get(&device.key).copied().unwrap_or(0);
@@ -230,7 +231,7 @@ impl VoiceAlerts {
             self.stages.insert(device.key.clone(), 2);
             return Some(10);
         }
-        if device.percent <= 20 && stage < 1 {
+        if device.percent <= device.warn_at(20) && stage < 1 {
             self.stages.insert(device.key.clone(), 1);
             return Some(20);
         }
@@ -737,6 +738,28 @@ mod tests {
     }
 
     #[test]
+    fn a_device_with_quarter_levels_warns_at_25_and_again_when_empty() {
+        let prefs = Preferences::default(); // 5%
+        let mut toasts = Notifications::default();
+        let mut headset = DeviceStatus { key: "headset".into(), percent: 50, levels: 4, ..Default::default() };
+        assert!(!toasts.check(&headset, prefs));
+        headset.percent = 25;
+        assert!(toasts.check(&headset, prefs));
+        assert!(!toasts.check(&headset, prefs));
+        headset.percent = 0;
+        assert!(toasts.check(&headset, prefs));
+        assert!(crate::settings::is_low(&headset, 15));
+        headset.percent = 25;
+        assert!(crate::settings::is_low(&headset, 15) && !crate::settings::is_low(&headset, 0));
+        assert_eq!(crate::settings::level_band(&headset, 15), Some(crate::settings::LevelBand::Low));
+
+        let mut voice = VoiceAlerts::default();
+        assert_eq!(voice.observe(&headset), Some(20));
+        headset.percent = 0;
+        assert_eq!(voice.observe(&headset), Some(10));
+    }
+
+    #[test]
     fn notifications_keep_the_five_point_hysteresis_and_are_per_device() {
         let prefs = Preferences::default();
         let mut toasts = Notifications::default();
@@ -881,10 +904,12 @@ mod tests {
         assert_eq!(alerts.observe(&dev), None);
         dev.percent = 20;
         assert_eq!(alerts.observe(&dev), Some(20));
-        // Charging / full devices never trigger voice alerts.
+        // Charging / full / system sensors never trigger voice alerts.
         dev.charging = true;
         dev.percent = 5;
         assert_eq!(alerts.observe(&dev), None);
+        let sys = DeviceStatus { key: "sys:cpu".into(), kind: crate::DeviceKind::Reading, connected: true, percent: 5, ..Default::default() };
+        assert_eq!(alerts.observe(&sys), None);
     }
 
     #[test]

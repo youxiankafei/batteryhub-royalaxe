@@ -1,8 +1,7 @@
 //! The setup window: a Windows 11 style dialog drawn with BatteryHub's own toolkit
-//! (batteryhub::gui). Pages: home (what is installed, options, install / reinstall /
-//! downgrade, uninstall), uninstall (with the
-//! choice to keep settings and history), progress (animated bar, current step, details) and the
-//! result. The work runs on a worker thread and reports back with window messages; the window
+//! (batteryhub::gui). Pages: home (what is installed, options, install / update / reinstall /
+//! downgrade, uninstall), uninstall (with the choice to keep settings and history), progress
+//! (animated bar, current step, details) and the result. The work runs on a worker thread and reports back with window messages; the window
 //! repaints only when something changed and animates with a timer only while something moves.
 use std::cell::RefCell;
 
@@ -41,6 +40,7 @@ const ID_AUTOSTART: u32 = 11;
 const ID_LAUNCH: u32 = 12;
 const ID_PURGE: u32 = 13;
 const ID_CONFIRM_UNINSTALL: u32 = 14;
+const ID_FOLDER: u32 = 15;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Page {
@@ -389,7 +389,7 @@ impl Ui {
         };
         b.text(&tr("On this PC"), lf, t.faint, rect(p + ip, y + ip - self.px(2.0), w, self.px(18.0)), DT_LEFT | DT_SINGLELINE);
         b.text(&status, vf, status_c, rect(p + ip, y + ip + self.px(16.0), w - 2 * p - 2 * ip, self.px(22.0)), DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
-        let mut where_ = if st.installed { st.dir.display().to_string() } else { trf("Installs to {path}", &[("path", &self.ed.default_dir().display().to_string())]) };
+        let mut where_ = if st.installed { st.dir.display().to_string() } else { trf("Installs to {path}", &[("path", &st.install_dir(&self.ed).display().to_string())]) };
         if st.running {
             where_ += &format!("  ·  {}", tr("running now (it is restarted)"));
         }
@@ -414,6 +414,8 @@ impl Ui {
         let x = p - self.px(8.0);
         if st.installed {
             self.link(b, x, fy, &tr("Uninstall..."), ID_UNINSTALL);
+        } else {
+            self.link(b, x, fy, &tr("Change folder..."), ID_FOLDER);
         }
         let label = match &plan {
             Plan::Install => tr("Install"),
@@ -449,9 +451,9 @@ impl Ui {
         y += self.px(30.0);
         let lf = self.fonts.get(self.px(12.0), 400, Face::Text);
         let note = if purge {
-            tr("Warning levels, device names, options and the 7-day history are deleted for good.")
+            tr("Warning levels, device names, options and the battery history are deleted for good.")
         } else {
-            tr("They stay, so a later install picks them up again (a few kilobytes).")
+            tr("They stay, so a later install picks them up again.")
         };
         b.text(&note, lf, if purge { t.orange } else { t.faint }, rect(p + self.px(34.0), y, w - 2 * p - self.px(40.0), self.px(36.0)), DT_LEFT | DT_WORDBREAK);
         let fy = self.footer_y(h) + dy;
@@ -612,8 +614,20 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             WM_SETCURSOR if (lp.0 & 0xFFFF) as u32 == HTCLIENT => LRESULT(1),
             WM_LBUTTONUP => {
                 let (x, y) = ((lp.0 & 0xFFFF) as i16 as i32, ((lp.0 >> 16) & 0xFFFF) as i16 as i32);
-                if let Some(id) = with(|u| u.hits.at(x, y)).flatten() {
-                    with(|u| u.click(id));
+                match with(|u| u.hits.at(x, y)).flatten() {
+                    // Outside `with`: the dialog runs a message loop, and the window paints meanwhile.
+                    Some(ID_FOLDER) => {
+                        if let Some(dir) = pick_folder(hwnd).as_deref().and_then(setup::own_folder) {
+                            with(|u| {
+                                u.st.target = Some(dir);
+                                u.invalidate();
+                            });
+                        }
+                    }
+                    Some(id) => {
+                        with(|u| u.click(id));
+                    }
+                    None => {}
                 }
                 LRESULT(0)
             }
@@ -667,6 +681,22 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
     }
 }
 
+/// Windows' own folder dialog.
+fn pick_folder(owner: HWND) -> Option<std::path::PathBuf> {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree};
+    use windows::Win32::UI::Shell::{FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH};
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        dialog.SetOptions(dialog.GetOptions().ok()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM).ok()?;
+        dialog.Show(Some(owner)).ok()?;
+        let name = dialog.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let path = name.to_string().ok();
+        CoTaskMemFree(Some(name.0 as *const _));
+        path.map(Into::into)
+    }
+}
+
 /// Runs the setup window. Returns the process exit code (0 = done or closed, 1 = failed).
 pub fn run(ed: Edition, payload: &'static [u8], o: &Opts) -> i32 {
     unsafe {
@@ -702,7 +732,7 @@ pub fn run(ed: Edition, payload: &'static [u8], o: &Opts) -> i32 {
         };
         let theme = Theme::current();
         gui::style_frame(hwnd, &theme);
-        let st = setup::read_state(&ed);
+        let st = State { target: o.dir.clone(), ..setup::read_state(&ed) };
         let choices = setup::default_choices(&st, o);
         let ui = Ui {
             hwnd,
@@ -734,7 +764,8 @@ pub fn run(ed: Edition, payload: &'static [u8], o: &Opts) -> i32 {
             started: std::time::Instant::now(),
         };
         UI.with(|c| *c.borrow_mut() = Some(ui));
-        // Started with an action (from Settings > Apps): go straight to it.
+        // Started with an action (from Settings > Apps, or by the program's own updater): go
+        // straight to it.
         with(|u| match o.action {
             Some(setup::Action::Uninstall) if u.st.installed => {
                 u.page = Page::Uninstall;

@@ -2,6 +2,7 @@
 //! Shared core used by both editions: device model, Win32 HID layer and the drivers.
 #![cfg(windows)]
 
+pub mod addons;
 pub mod alerts;
 pub mod applog;
 pub mod alerts_dialog;
@@ -21,15 +22,18 @@ pub mod i18n;
 pub mod install;
 pub mod listen;
 pub mod quiet;
+pub mod palettes;
 pub mod rename;
 pub mod report;
 pub mod report_window;
 pub mod settings;
 pub mod stats;
-pub mod legacy_cleanup;
+#[cfg(test)]
+mod test_registry;
 pub mod tray_probe;
 pub mod ui;
 pub mod window_results;
+pub mod net;
 pub mod util;
 
 pub use device::{DeviceKind, DeviceStatus, poll_all_devices};

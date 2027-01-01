@@ -18,6 +18,18 @@ use windows::core::{HSTRING, Interface, PCWSTR, PWSTR};
 pub const PRODUCT: &str = "BatteryHub";
 /// App version from the VERSION file (set by build.rs; may have four parts, e.g. 1.0.1.1).
 pub const VERSION: &str = env!("BH_VERSION");
+/// The build's number: given to the build, or the number of its run on GitHub.
+pub const BUILD: Option<&str> = match option_env!("BH_BUILD") {
+    None => option_env!("GITHUB_RUN_NUMBER"),
+    given => given,
+};
+
+/// "3.0.0, build 128, x64".
+pub fn build_text() -> String {
+    let arch = if cfg!(target_arch = "aarch64") { "ARM64" } else { "x64" };
+    let build = BUILD.map(|n| format!(", {}", crate::i18n::trf("build {number}", &[("number", n)]))).unwrap_or_default();
+    format!("{VERSION}{build}, {arch}")
+}
 pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 pub const RUN_ONCE_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\RunOnce";
 pub const STARTUP_APPROVED_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
@@ -243,6 +255,20 @@ pub fn create(hive: HKEY, path: &str) -> Option<Key> {
     (r == ERROR_SUCCESS).then_some(Key(k))
 }
 
+/// The names of the keys in `path`.
+pub fn subkeys(hive: HKEY, path: &str) -> Vec<String> {
+    let Some(k) = open(hive, path, false) else { return Vec::new() };
+    (0..)
+        .map_while(|i| {
+            // A key's name has 255 characters at most.
+            let mut name = [0u16; 256];
+            let mut n = name.len() as u32;
+            let r = unsafe { RegEnumKeyExW(k.0, i, Some(PWSTR(name.as_mut_ptr())), &mut n, None, None, None, None) };
+            (r == ERROR_SUCCESS).then(|| String::from_utf16_lossy(&name[..n as usize]))
+        })
+        .collect()
+}
+
 impl Key {
     /// Every value as (name, type, text form of the data). Buffers are sized from the key's
     /// longest name and value, so a large value (e.g. binary data) does not end the listing early.
@@ -286,39 +312,18 @@ impl Key {
         out
     }
 
-    /// Names of the subkeys directly below this key.
-    pub fn subkeys(&self) -> Vec<String> {
-        let mut out = Vec::new();
-        let mut name = vec![0u16; 260];
-        let mut i = 0;
-        loop {
-            let mut len = name.len() as u32;
-            let r = unsafe { RegEnumKeyExW(self.0, i, Some(PWSTR(name.as_mut_ptr())), &mut len, None, None, None, None) };
-            if r == ERROR_MORE_DATA && name.len() < 1 << 14 {
-                name.resize(name.len() * 2, 0);
-                continue;
-            }
-            if r != ERROR_SUCCESS {
-                break;
-            }
-            i += 1;
-            out.push(String::from_utf16_lossy(&name[..len as usize]));
-        }
-        out
-    }
-
     pub fn set_string(&self, name: &str, value: &str) -> bool {
         let w = crate::util::wide(value);
         let bytes = unsafe { std::slice::from_raw_parts(w.as_ptr() as *const u8, w.len() * 2) };
-        unsafe { RegSetValueExW(self.0, &HSTRING::from(name), None, REG_SZ, Some(bytes)) == ERROR_SUCCESS }
+        written(unsafe { RegSetValueExW(self.0, &HSTRING::from(name), None, REG_SZ, Some(bytes)) == ERROR_SUCCESS })
     }
 
     pub fn set_dword(&self, name: &str, value: u32) -> bool {
-        unsafe { RegSetValueExW(self.0, &HSTRING::from(name), None, REG_DWORD, Some(&value.to_le_bytes())) == ERROR_SUCCESS }
+        written(unsafe { RegSetValueExW(self.0, &HSTRING::from(name), None, REG_DWORD, Some(&value.to_le_bytes())) == ERROR_SUCCESS })
     }
 
     pub fn delete_value(&self, name: &str) -> bool {
-        unsafe { RegDeleteValueW(self.0, &HSTRING::from(name)) == ERROR_SUCCESS }
+        written(unsafe { RegDeleteValueW(self.0, &HSTRING::from(name)) == ERROR_SUCCESS })
     }
 
     /// Copies a value from `src` to `name` here, keeping its registry type and raw bytes.
@@ -332,9 +337,15 @@ impl Key {
             }
             let mut data = vec![0u8; len as usize];
             let q = RegQueryValueExW(src.0, &HSTRING::from(from), None, Some(&mut ty), Some(data.as_mut_ptr()), Some(&mut len));
-            q == ERROR_SUCCESS && RegSetValueExW(self.0, &HSTRING::from(name), None, ty, Some(&data[..len as usize])) == ERROR_SUCCESS
+            q == ERROR_SUCCESS && written(RegSetValueExW(self.0, &HSTRING::from(name), None, ty, Some(&data[..len as usize])) == ERROR_SUCCESS)
         }
     }
+}
+
+/// The settings in memory go with every write (util::forget_kept).
+fn written(done: bool) -> bool {
+    crate::util::forget_kept();
+    done
 }
 
 pub fn delete_tree(hive: HKEY, path: &str) -> bool {
@@ -344,7 +355,9 @@ pub fn delete_tree(hive: HKEY, path: &str) -> bool {
 /// Returns false when the key was already absent, preserving I/O errors for the uninstaller.
 pub fn delete_tree_if_present(hive: HKEY, path: &str) -> std::io::Result<bool> {
     use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND};
-    match unsafe { RegDeleteTreeW(hive, &HSTRING::from(path)) } {
+    let done = unsafe { RegDeleteTreeW(hive, &HSTRING::from(path)) };
+    crate::util::forget_kept();
+    match done {
         ERROR_SUCCESS => Ok(true),
         ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Ok(false),
         err => Err(std::io::Error::from_raw_os_error(err.0 as i32)),
@@ -541,17 +554,6 @@ pub fn stop_running(ed: &Edition, exe: &std::path::Path, log: &Log) -> bool {
     was_running
 }
 
-/// SHA-256 of `data` as lowercase hex, for the write-and-verify check above.
-fn sha256_hex(data: &[u8]) -> Result<String, String> {
-    use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
-    let mut hash = [0u8; 32];
-    let st = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut hash) };
-    if st.is_err() {
-        return Err("SHA-256 failed".into());
-    }
-    Ok(hash.iter().map(|b| format!("{b:02x}")).collect())
-}
-
 /// Writes `data` to `path` without ever leaving a broken file there: it goes to a temporary file
 /// in the same folder first, is flushed to disk, read back and compared (size and SHA-256), and
 /// only then moved over `path` in one step (retried for a few seconds while the old file is still
@@ -561,7 +563,7 @@ pub fn install_file(path: &std::path::Path, data: &[u8], log: &Log, progress: &d
     let dir = path.parent().ok_or("no folder")?;
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     let tmp = dir.join(format!(".{name}.{}.new", std::process::id()));
-    let expected = sha256_hex(data)?;
+    let expected = crate::net::sha256_hex(data)?;
     log.info(format!("Writing {} ({}) via {}", path.display(), fmt_bytes(data.len() as u64), tmp.display()));
     log.detail(format!("SHA-256 {expected}"));
     let result = (|| -> Result<(), String> {
@@ -574,7 +576,7 @@ pub fn install_file(path: &std::path::Path, data: &[u8], log: &Log, progress: &d
         f.sync_all().map_err(|e| format!("cannot flush to disk: {e}"))?;
         drop(f);
         let back = std::fs::read(&tmp).map_err(|e| format!("cannot read back: {e}"))?;
-        let got = sha256_hex(&back)?;
+        let got = crate::net::sha256_hex(&back)?;
         if back.len() != data.len() || got != expected {
             return Err(format!("the written file is not complete or not correct (SHA-256 {got})"));
         }
